@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>黑马云音乐 · 云客工作室</title>
+<meta name="description" content="黑马云音乐（HarmonyOS HAP）与 HAP 运行器（Android 宿主）官方页面，含版本信息与下载。">
+<style>
+  :root{
+    --bg:#0B0E12; --card:#15191F; --line:#232A33;
+    --text:#E8EDF3; --sub:#9AA6B2; --weak:#5F6B78; --accent:#1FD1A5;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans SC",sans-serif;
+    line-height:1.7; -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:760px;margin:0 auto;padding:64px 24px 96px}
+  header{padding:24px 0 40px}
+  .badge{
+    display:inline-block;font-size:12px;letter-spacing:.14em;color:var(--accent);
+    border:1px solid rgba(31,209,165,.35);border-radius:999px;padding:5px 14px;
+  }
+  h1{font-size:38px;letter-spacing:-.02em;margin:20px 0 12px;font-weight:650}
+  h1 span{color:var(--accent)}
+  .lead{color:var(--sub);font-size:16px;max-width:560px}
+  .cards{display:grid;gap:16px;grid-template-columns:1fr 1fr;margin-top:40px}
+  @media(max-width:640px){.cards{grid-template-columns:1fr}}
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:20px;
+    padding:24px;display:flex;flex-direction:column;gap:10px;
+  }
+  .card h2{font-size:18px;font-weight:600;letter-spacing:-.01em}
+  .kind{font-size:12px;color:var(--accent);letter-spacing:.06em}
+  .meta{font-size:13px;color:var(--weak)}
+  .desc{font-size:14px;color:var(--sub);flex:1}
+  a.btn{
+    margin-top:8px;display:inline-block;text-align:center;text-decoration:none;
+    background:var(--accent);color:#04120E;font-weight:600;font-size:15px;
+    border-radius:14px;padding:13px 18px;
+  }
+  a.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+  section{margin-top:56px}
+  .h{font-size:13px;letter-spacing:.14em;color:var(--weak);text-transform:uppercase;margin-bottom:16px}
+  ul{list-style:none;display:grid;gap:12px}
+  li{
+    background:var(--card);border:1px solid var(--line);border-radius:14px;
+    padding:15px 18px;font-size:14px;color:var(--sub);
+  }
+  li b{color:var(--text);font-weight:600}
+  .log{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+  .log li{padding:13px 16px}
+  footer{margin-top:72px;padding-top:28px;border-top:1px solid var(--line);color:var(--weak);font-size:13px}
+  .path{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--weak);word-break:break-all}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <span class="badge">云客工作室 · 个人学习项目</span>
+    <h1>黑马<span>云音乐</span></h1>
+    <p class="lead">一套自用的 HarmonyOS 音乐应用，以及在 Android 上把它跑起来的宿主。
+      两个包各自独立更新，装过一次之后由应用市场收件箱自动检测。</p>
+  </header>
+
+  <div class="cards">
+    <div class="card">
+      <span class="kind">HarmonyOS 应用 · HAP</span>
+      <h2>黑马云音乐</h2>
+      <span class="meta">版本 6.1.0 · 内置 17 首曲库 · 全程离线</span>
+      <p class="desc">ArkTS 页面 + 本地音频，无网络也能播放。HAP 不能直接安装，
+        需要用下面的运行器打开。</p>
+      <a class="btn ghost" href="#how">怎么运行 →</a>
+    </div>
+
+    <div class="card">
+      <span class="kind">Android 宿主 · APK</span>
+      <h2>HAP 运行器</h2>
+      <span class="meta">版本 1.2.1 · 76.0 MB · 单 arm64-v8a</span>
+      <p class="desc">基于 ArkUI-X 的通用 HAP 宿主：选择、扫描、解包、渲染。
+        抽屉里的包放进去就自动生效。</p>
+      <a class="btn" href="http://206.187.214.190:8083/HapRunner-1.2.1-arkui-x-min.apk">下载 APK</a>
+    </div>
+  </div>
+
+  <section>
+    <div class="h">特性</div>
+    <ul>
+      <li><b>抽屉式加载</b>　把 .hap 放进运行器的抽屉目录，列表自动刷新，无需重启。</li>
+      <li><b>版本预检</b>　只列出能在本机运行时上跑起来的包，跑不起来的标灰，不会点开就崩。</li>
+      <li><b>三源回退</b>　更新清单依次取 GitHub、Gitee、自建 8083，谁先响应都行，下载失败自动换源。</li>
+      <li><b>续传与校验</b>　支持 Range 断点续传，装前核对 SHA-256，半包不会拼成坏包。</li>
+    </ul>
+  </section>
+
+  <section id="how">
+    <div class="h">怎么运行</div>
+    <ul>
+      <li>① 装 HAP 运行器，首次打开会引导开启「安装未知应用」权限。</li>
+      <li>② 把黑马云音乐的 .hap 拖进运行器，或者用「打开 .hap 文件」选它。</li>
+      <li>③ 回到列表点「运行」，页面按 ArkUI-X 渲染出来，播放走本机 MediaPlayer。</li>
+    </ul>
+  </section>
+
+  <section>
+    <div class="h">更新日志</div>
+    <ul class="log">
+      <li>1.2.1　精简包 79.7 MB（−11.4 MB），剔除非播放模块；三源回退与按源隔离续传。</li>
+      <li>1.2.0　应用内检查更新：多源清单、SHA-256 校验、系统安装器拉起。</li>
+      <li>1.1.0　抽屉自动刷新、版本预检标灰、外部模块同步。</li>
+    </ul>
+  </section>
+
+  <footer>
+    <div>云客工作室 · 个人学习用途，与 HarmonyOS / OpenHarmony 官方无关。</div>
+    <div style="margin-top:8px">运行时与引擎版权归 ArkUI-X / 开放原子开源基金会所有（Apache-2.0）。</div>
+    <div class="path" style="margin-top:12px">更新收件箱：http://206.187.214.190:8083/inbox/</div>
+  </footer>
+
+</div>
+</body>
+</html>
