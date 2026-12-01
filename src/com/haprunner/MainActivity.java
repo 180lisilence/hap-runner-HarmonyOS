@@ -75,6 +75,9 @@ public class MainActivity extends Activity {
     private final java.util.concurrent.atomic.AtomicBoolean updateCancel =
             new java.util.concurrent.atomic.AtomicBoolean(false);
 
+    /** 抽屉搜索关键词（小写），空串表示不过滤 */
+    private String filter = "";
+
     /** 当前版本卡片容器（抽屉里"该用哪一份"的显式出口） */
     private LinearLayout curBox;
     /** 抽屉目录变化标记：FileObserver 只当信号，不做业务判断 */
@@ -193,8 +196,36 @@ public class MainActivity extends Activity {
         statusView.setPadding(dp(2), 0, dp(2), dp(10));
         root.addView(statusView);
 
+        // 抽屉搜索：包名 / 应用名 / 版本，边输入边过滤
+        EditText search = new EditText(this);
+        search.setSingleLine(true);
+        search.setHint("搜索：包名 / 应用名 / 版本");
+        search.setTextSize(13);
+        search.setHintTextColor(Color.parseColor(sub));
+        search.setTextColor(Color.parseColor(txt));
+        GradientDrawable sb = new GradientDrawable();
+        sb.setColor(Color.parseColor(pillBg));
+        sb.setCornerRadius(dp(12));
+        search.setBackground(sb);
+        search.setPadding(dp(14), dp(8), dp(14), dp(8));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+        slp.bottomMargin = dp(12);
+        root.addView(search, slp);
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int st, int c, int a) { }
+            public void onTextChanged(CharSequence s, int st, int b, int c) { }
+            public void afterTextChanged(android.text.Editable e) {
+                String v = e == null ? "" : e.toString().trim().toLowerCase();
+                if (!v.equals(filter)) {
+                    filter = v;
+                    refresh();
+                }
+            }
+        });
+
         // 应用市场属于更新器（com.updater.app）的职责，运行器不再承载
         buildDeviceCard(root);
+        buildStorageCard(root);
         buildCurrentCard(root);
         startHapsWatcher();
 
@@ -439,24 +470,44 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------- 设置 / 主题 / 关于
 
     private void applyThemePalette() {
-        String theme = getSharedPreferences(PREFS, MODE_PRIVATE).getString("theme", "dark");
-        if ("light".equals(theme)) {
-            bg = "#f2f3f7"; card = "#ffffff"; txt = "#16171c"; sub = "#5b5d66";
-            accent = "#c94f76"; warn = "#b97a00"; ok = "#2e9e4f";
-            pillBg = "#e6e8ee"; pillFg = "#16171c";
-        } else {
+        if (isDark(resolveTheme())) {
             bg = "#0d0d10"; card = "#1e1e24"; txt = "#ffffff"; sub = "#a3a3ab";
             accent = "#e4608b"; warn = "#ffb020"; ok = "#4cd964";
             pillBg = "#2a2a32"; pillFg = "#ffffff";
+        } else {
+            bg = "#f2f3f7"; card = "#ffffff"; txt = "#16171c"; sub = "#5b5d66";
+            accent = "#c94f76"; warn = "#b97a00"; ok = "#2e9e4f";
+            pillBg = "#e6e8ee"; pillFg = "#16171c";
         }
     }
 
+    /** 主题取值：auto（跟随系统）/ light / dark */
+    private String resolveTheme() {
+        String t = getSharedPreferences(PREFS, MODE_PRIVATE).getString("theme", "auto");
+        return "light".equals(t) || "dark".equals(t) ? t : "auto";
+    }
+
+    private boolean isDark(String theme) {
+        if ("light".equals(theme)) return false;
+        if ("dark".equals(theme)) return true;
+        int mode = getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+        return mode == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    }
+
     private boolean isDarkTheme() {
-        return !"light".equals(getSharedPreferences(PREFS, MODE_PRIVATE).getString("theme", "dark"));
+        return isDark(resolveTheme());
+    }
+
+    private String themeLabel() {
+        String t = resolveTheme();
+        if ("light".equals(t)) return "浅色";
+        if ("dark".equals(t)) return "深色";
+        return "跟随系统（当前" + (isDarkTheme() ? "深色" : "浅色") + "）";
     }
 
     private void toggleTheme() {
-        String next = isDarkTheme() ? "light" : "dark";
+        String cur = resolveTheme();
+        String next = "auto".equals(cur) ? "light" : ("light".equals(cur) ? "dark" : "auto");
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("theme", next).apply();
         if (settingsDialog != null) { settingsDialog.dismiss(); settingsDialog = null; }
         recreate();
@@ -476,7 +527,7 @@ public class MainActivity extends Activity {
         scroll.addView(box, new ViewGroup.LayoutParams(-1, -2));
         box.addView(text(rt, 12, sub, false));
 
-        TextView themeRow = settingsRow("明暗模式：" + (isDarkTheme() ? "深色" : "浅色"));
+        TextView themeRow = settingsRow("明暗模式：" + themeLabel());
         themeRow.setOnClickListener(v -> toggleTheme());
         box.addView(themeRow);
 
@@ -900,6 +951,106 @@ public class MainActivity extends Activity {
                 + "  ·  Android " + android.os.Build.VERSION.RELEASE, 12, txt, false));
     }
 
+    /** 存储与缓存：抽屉包体积、解包缓存体积，一键清缓存 */
+    private void buildStorageCard(LinearLayout root) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor(card));
+        bg.setCornerRadius(dp(14));
+        box.setBackground(bg);
+        box.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(14);
+        root.addView(box, lp);
+
+        TextView title = text("存储与缓存", 13, sub, false);
+        box.addView(title);
+        final TextView line = text("统计中…", 12, txt, false);
+        line.setPadding(0, dp(4), 0, dp(8));
+        box.addView(line);
+        TextView clean = pill("清理解包缓存", pillBg, pillFg);
+        clean.setGravity(Gravity.CENTER);
+        clean.setOnClickListener(v -> cleanCache());
+        box.addView(clean, new LinearLayout.LayoutParams(-1, -2));
+
+        new Thread(() -> {
+            long haps = 0;
+            int count = 0;
+            for (File f : store.list()) {
+                if (f.getName().toLowerCase().endsWith(".tmp")) {
+                    continue;
+                }
+                haps += f.length();
+                count++;
+            }
+            long cache = dirSize(extRoot());
+            final String s = "抽屉 " + count + " 个包 · " + mb(haps)
+                    + "\n解包缓存 " + mb(cache);
+            ui.post(() -> {
+                if (!isFinishing()) {
+                    line.setText(s);
+                }
+            });
+        }, "storage-stat").start();
+    }
+
+    /** 解包缓存根目录：files/arkui-x/ext，每个包一个 key 子目录 */
+    private File extRoot() {
+        return new File(new File(getFilesDir(), "arkui-x"), "ext");
+    }
+
+    private void cleanCache() {
+        new AlertDialog.Builder(this)
+                .setTitle("清理解包缓存")
+                .setMessage("只删解包出来的临时目录，抽屉里的 .hap 原包不受影响；下次运行会自动重新解包。")
+                .setPositiveButton("清理", (d, w) -> new Thread(() -> {
+                    File root = extRoot();
+                    long before = dirSize(root);
+                    File[] kids = root.listFiles();
+                    if (kids != null) {
+                        for (File f : kids) {
+                            try {
+                                deleteTree(f);
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    }
+                    final long freed = before - dirSize(root);
+                    ui.post(() -> {
+                        if (isFinishing()) {
+                            return;
+                        }
+                        Toast.makeText(this, "已释放 " + mb(freed), Toast.LENGTH_SHORT).show();
+                        recreate();
+                    });
+                }, "cache-clean").start())
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private long dirSize(File dir) {
+        if (dir == null || !dir.exists()) {
+            return 0L;
+        }
+        if (dir.isFile()) {
+            return dir.length();
+        }
+        long total = 0L;
+        File[] kids = dir.listFiles();
+        if (kids == null) {
+            return 0L;
+        }
+        for (File k : kids) {
+            total += dirSize(k);
+        }
+        return total;
+    }
+
+    private String mb(long bytes) {
+        return String.format(java.util.Locale.US, "%.1f MB", bytes / 1048576.0);
+    }
+
     private void refresh() {
         if (listBox == null || isFinishing()) {
             return;
@@ -992,6 +1143,18 @@ public class MainActivity extends Activity {
                 return Long.compare(b.file.lastModified(), a.file.lastModified());
             }
         });
+        if (filter.length() > 0) {
+            List<HapPackage> hit = new ArrayList<>();
+            for (HapPackage p : others) {
+                if (matches(p)) {
+                    hit.add(p);
+                }
+            }
+            others = hit;
+            if (best != null && !matches(best)) {
+                best = null;
+            }
+        }
         if (best != null) {
             listBox.addView(row(best, best.computeVerdict(), true));
         }
@@ -1000,11 +1163,29 @@ public class MainActivity extends Activity {
         }
         if (best == null && others.isEmpty()) {
             LinearLayout empty = card();
-            empty.addView(text("还没有应用", 14, txt, true));
-            empty.addView(text("点「打开 .hap 文件」选择应用包，或先扫描本机", 12, sub, false));
+            if (filter.length() > 0) {
+                empty.addView(text("没有匹配的应用", 14, txt, true));
+                empty.addView(text("换个关键词试试，清空输入可恢复全部", 12, sub, false));
+            } else {
+                empty.addView(text("还没有应用", 14, txt, true));
+                empty.addView(text("点「打开 .hap 文件」选择应用包，或先扫描本机", 12, sub, false));
+            }
             listBox.addView(empty);
         }
         renderCurrent();
+    }
+
+    /** 搜索匹配：文件名、包名、版本号、应用名任一命中即可 */
+    private boolean matches(HapPackage p) {
+        if (filter.length() == 0) {
+            return true;
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append(p.name == null ? "" : p.name).append(' ')
+          .append(p.bundleName == null ? "" : p.bundleName).append(' ')
+          .append(p.versionLabel() == null ? "" : p.versionLabel()).append(' ')
+          .append(p.versionCode);
+        return sb.toString().toLowerCase().contains(filter);
     }
 
     /** 顶部"当前版本"卡片：抽屉里哪一份该被用，这里是唯一出口 */
@@ -1283,7 +1464,38 @@ public class MainActivity extends Activity {
         sb.append("解包目录：").append(store.dir().getParentFile().getAbsolutePath())
                 .append("/").append(pkg.relPath());
         new AlertDialog.Builder(this).setTitle("应用详情").setMessage(sb.toString())
-                .setPositiveButton("关闭", null).show();
+                .setPositiveButton("关闭", null)
+                .setNeutralButton("复制信息", (d, w) -> {
+                    android.content.ClipboardManager cm =
+                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("HAP 详情", sb.toString()));
+                    Toast.makeText(this, "已复制到剪贴板", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("删除此包", (d, w) -> confirmDelete(pkg))
+                .show();
+    }
+
+    /** 删除抽屉里的这份 HAP，连同它的解包缓存目录 */
+    private void confirmDelete(HapPackage pkg) {
+        new AlertDialog.Builder(this)
+                .setTitle("删除 " + pkg.name)
+                .setMessage("会同时删除它的解包缓存，操作不可恢复。其他版本不受影响。")
+                .setPositiveButton("删除", (d, w) -> {
+                    boolean ok = pkg.file != null && pkg.file.exists() && pkg.file.delete();
+                    try {
+                        deleteTree(new File(store.dir(), pkg.relPath()));
+                    } catch (Throwable ignored) {
+                    }
+                    Toast.makeText(this, ok ? "已删除 " + pkg.name : "删除失败，文件可能被占用",
+                            Toast.LENGTH_SHORT).show();
+                    if (currentPkg != null && currentPkg.file != null && pkg.file != null
+                            && currentPkg.file.getAbsolutePath().equals(pkg.file.getAbsolutePath())) {
+                        currentPkg = null;
+                    }
+                    refresh();
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     // -------------------------------------------------------------- unpack
