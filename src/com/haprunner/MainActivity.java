@@ -77,10 +77,6 @@ public class MainActivity extends Activity {
 
     /** 当前版本卡片容器（抽屉里"该用哪一份"的显式出口） */
     private LinearLayout curBox;
-    /** 应用市场：收件箱扫描结果 */
-    private LinearLayout marketBox;
-    private TextView marketStatus;
-    private final java.util.List<InboxScanner.Entry> marketList = new java.util.ArrayList<>();
     /** 抽屉目录变化标记：FileObserver 只当信号，不做业务判断 */
     private volatile boolean dirty;
     /** 只有前台可见时才响应变化，后台只置脏标记 */
@@ -197,7 +193,7 @@ public class MainActivity extends Activity {
         statusView.setPadding(dp(2), 0, dp(2), dp(10));
         root.addView(statusView);
 
-        buildMarketCard(root);
+        // 应用市场属于更新器（com.updater.app）的职责，运行器不再承载
         buildDeviceCard(root);
         buildCurrentCard(root);
         startHapsWatcher();
@@ -883,154 +879,6 @@ public class MainActivity extends Activity {
                 ui.post(() -> Toast.makeText(this, "导入失败：" + e.getMessage(), Toast.LENGTH_LONG).show());
             }
         }).start();
-    }
-
-    // ------------------------------------------------------- 应用市场（收件箱）
-
-    /** 扫描收件箱，按编号列出「本机版本 → 最新版本」，可单条更新或全部更新 */
-    private void buildMarketCard(LinearLayout root) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bgd = new GradientDrawable();
-        bgd.setColor(Color.parseColor(card));
-        bgd.setCornerRadius(dp(14));
-        box.setBackground(bgd);
-        box.setPadding(dp(14), dp(12), dp(14), dp(12));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = dp(14);
-        root.addView(box, lp);
-
-        box.addView(text("应用市场", 15, txt, true));
-
-        marketStatus = text("正在读取收件箱…", 11, sub, false);
-        marketStatus.setPadding(0, dp(6), 0, dp(8));
-        box.addView(marketStatus);
-
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        TextView all = pill("全部更新", accent, bg);
-        all.setOnClickListener(v -> updateAll());
-        bar.addView(all);
-        TextView rescan = pill("重新扫描", card, sub);
-        rescan.setOnClickListener(v -> reloadMarket());
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, -2);
-        rlp.leftMargin = dp(8);
-        bar.addView(rescan, rlp);
-        box.addView(bar);
-
-        marketBox = new LinearLayout(this);
-        marketBox.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, -2);
-        mlp.topMargin = dp(8);
-        box.addView(marketBox, mlp);
-
-        reloadMarket();
-    }
-
-    private void reloadMarket() {
-        if (marketStatus == null) return;
-        marketStatus.setText("正在读取收件箱…");
-        new Thread(() -> {
-            MarketUpdater.hapLocalCode(this);   // 预热抽屉版本缓存，避免主线程解析大 HAP
-            final java.util.List<InboxScanner.Entry> list = InboxScanner.scan(this, null);
-            ui.post(() -> renderMarket(list));
-        }, "market-scan").start();
-    }
-
-    private void renderMarket(java.util.List<InboxScanner.Entry> list) {
-        if (isFinishing() || marketBox == null) return;
-        marketList.clear();
-        marketList.addAll(list);
-        marketBox.removeAllViews();
-
-        if (list.isEmpty()) {
-            marketStatus.setText("收件箱不可达，检查网络或设置里的「下载源地址」");
-            return;
-        }
-        int need = 0;
-        for (InboxScanner.Entry e : list) {
-            if (MarketUpdater.needsUpdate(this, e)) need++;
-        }
-        marketStatus.setText(list.size() + " 个应用 · " + need + " 个可更新");
-
-        for (InboxScanner.Entry e : list) {
-            long local = e.isHap ? MarketUpdater.hapLocalCode(this)
-                    : MarketUpdater.installedCode(this, e.pkg);
-            boolean nu = MarketUpdater.needsUpdate(this, e);
-
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setPadding(0, dp(8), 0, dp(8));
-
-            LinearLayout col = new LinearLayout(this);
-            col.setOrientation(LinearLayout.VERTICAL);
-            col.addView(text(e.no + "  " + e.pkg, 13, txt, true));
-            String line = (local < 0 ? "未安装" : "本机 " + local)
-                    + " → 最新 " + e.code + " (" + e.version + ")"
-                    + (e.isHap ? " · HAP" : "");
-            col.addView(text(line, 11, nu ? accent : sub, false));
-            row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
-
-            String label = !nu ? "已最新"
-                    : (e.isHap ? "放入抽屉" : (local < 0 ? "安装" : "更新"));
-            TextView act = pill(label, nu ? accent : card, nu ? bg : sub);
-            act.setEnabled(nu);
-            if (nu) act.setOnClickListener(v -> startUpdate(e, act));
-            row.addView(act);
-            marketBox.addView(row);
-        }
-    }
-
-    private void startUpdate(InboxScanner.Entry e, TextView act) {
-        act.setEnabled(false);
-        act.setText("…");
-        new Thread(() -> {
-            try {
-                MarketUpdater.apply(this, e, new UpdateChecker.Progress() {
-                    @Override public void onProgress(int pct, long done, long total) {
-                        ui.post(() -> act.setText(pct >= 0 ? pct + "%" : "…"));
-                    }
-                    @Override public void onText(String s) {
-                        ui.post(() -> { if (marketStatus != null) marketStatus.setText(s); });
-                    }
-                });
-                ui.post(() -> {
-                    act.setText("完成");
-                    reloadMarket();
-                });
-            } catch (Exception ex) {
-                final String msg = ex.getMessage() == null ? ex.toString() : ex.getMessage();
-                ui.post(() -> {
-                    act.setEnabled(true);
-                    act.setText("重试");
-                    if (marketStatus != null) marketStatus.setText("失败：" + msg);
-                });
-            }
-        }, "market-apply").start();
-    }
-
-    private void updateAll() {
-        java.util.List<InboxScanner.Entry> need =
-                MarketUpdater.pending(this, new java.util.ArrayList<>(marketList));
-        if (need.isEmpty()) {
-            Toast.makeText(this, "没有可更新的应用", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        Toast.makeText(this, "开始更新 " + need.size() + " 个（APK 会逐个弹出安装确认）", Toast.LENGTH_LONG).show();
-        new Thread(() -> {
-            for (InboxScanner.Entry e : need) {
-                try {
-                    MarketUpdater.apply(this, e, null);
-                } catch (Exception ex) {
-                    Log.w(LOG, "更新失败 " + e.pkg + " : " + ex);
-                }
-                try {
-                    Thread.sleep(700);
-                } catch (InterruptedException ignored) {
-                }
-            }
-            ui.post(this::reloadMarket);
-        }, "market-all").start();
     }
 
     // ------------------------------------------------------------------ UI
