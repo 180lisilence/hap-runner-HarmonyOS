@@ -26,3 +26,5 @@
 # ---- 发布目录里的 APK 走 Gitee Release 附件，不入库 ----
 /publish/*.apk
 
+out/
+dist/*.apk
