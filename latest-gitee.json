@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "versionCode": 14,
-  "versionName": "1.2.11",
-  "url": "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/releases/download/v1.2.11/HapRunner-1.2.11-arkui-x-min.apk",
-  "size": 79880527,
-  "sha256": "cf8f5b53e74ade0978d6609437a01f6b40f07f493d3fe93872bfddfea3d83bdb",
-  "notes": "1.2.11：抽屉支持四种排序（版本/名称/时间/体积，记忆选择）；顶部实时显示运行中应用与内存、已运行时长，卡片加「运行中」标记，更多菜单可一键停止；新增崩溃捕获与运行日志导出（设备信息+崩栈+抽屉清单+logcat 片段，可直接分享）。",
-  "publishedAt": "2026-12-01T21:34:19+08:00"
+  "versionCode": 15,
+  "versionName": "1.2.12",
+  "url": "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/releases/download/v1.2.12/HapRunner-1.2.12-arkui-x-min.apk",
+  "size": 79884623,
+  "sha256": "da49c883d5d8d8fb4f332ded21fcda863f47862ffea5214b1b6bbf5c604d373d",
+  "notes": "布局修正：卡片应用名与包名单行显示、超长省略号，卡片统一最小高度消除高低不齐；标题栏图标补无障碍描述与长按提示，首启增加一次性图标说明条。",
+  "publishedAt": "2026-12-01T20:00:00+08:00"
 }

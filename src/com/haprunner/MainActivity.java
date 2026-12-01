@@ -146,11 +146,28 @@ public class MainActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = text("我的应用", 24, txt, true);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        header.addView(iconBtn(isDarkTheme() ? "☀" : "☾", () -> toggleTheme()));
-        header.addView(iconBtn("🌐", () -> openOfficialSite()));
-        header.addView(iconBtn("🔍", () -> toggleSearch()));
-        header.addView(iconBtn("⋮", () -> showMoreMenu()));
+        header.addView(iconBtn(isDarkTheme() ? "☀" : "☾", "明暗模式", () -> toggleTheme()));
+        header.addView(iconBtn("🌐", "打开官网", () -> openOfficialSite()));
+        header.addView(iconBtn("🔍", "搜索应用", () -> toggleSearch()));
+        header.addView(iconBtn("⋮", "更多", () -> showMoreMenu()));
         root.addView(header);
+
+        // 首次启动的图标说明条，看懂后点一下就不再出现
+        if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("seen_hint", false)) {
+            TextView hint = text("☀/☾ 明暗 · 🌐 官网 · 🔍 搜索 · ⋮ 更多（长按图标也会提示）", 11, sub, false);
+            GradientDrawable hg = new GradientDrawable();
+            hg.setColor(Color.parseColor(pillBg));
+            hg.setCornerRadius(dp(10));
+            hint.setBackground(hg);
+            hint.setPadding(dp(12), dp(8), dp(12), dp(8));
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
+            hlp.topMargin = dp(10);
+            root.addView(hint, hlp);
+            hint.setOnClickListener(v -> {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("seen_hint", true).apply();
+                hint.setVisibility(View.GONE);
+            });
+        }
 
         // 搜索框：默认收起，点标题栏放大镜展开
         EditText search = new EditText(this);
@@ -342,7 +359,7 @@ public class MainActivity extends Activity {
 
     private LinearLayout foundRow(HapScanner.HapRef ref) {
         LinearLayout box = card();
-        box.addView(text(ref.name, 14, txt, true));
+        box.addView(singleLine(text(ref.name, 14, txt, true)));
         box.addView(text((ref.size / 1024) + " KB", 11, sub, false));
 
         LinearLayout actions = new LinearLayout(this);
@@ -487,17 +504,29 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------- 首页顶部 / 分类 / 菜单
 
-    /** 标题栏圆形图标按钮 */
-    private TextView iconBtn(String glyph, Runnable action) {
+    /** 标题栏图标按钮：带无障碍描述与长按提示，避免只有图标看不懂 */
+    private TextView iconBtn(String glyph, String label, Runnable action) {
         TextView t = text(glyph, 17, txt, false);
         t.setGravity(Gravity.CENTER);
         t.setMinWidth(dp(38));
         t.setMinHeight(dp(38));
+        t.setContentDescription(label);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            t.setTooltipText(label);
+        }
         t.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.leftMargin = dp(4);
         t.setLayoutParams(lp);
         return t;
+    }
+
+    /** 统一单行 + 结尾省略，避免长文件名把卡片撑成不同高度 */
+    private TextView singleLine(TextView tv) {
+        tv.setSingleLine(true);
+        tv.setMaxLines(1);
+        tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        return tv;
     }
 
     private void toggleSearch() {
@@ -1734,6 +1763,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = dp(10);
         box.setLayoutParams(lp);
+        box.setMinimumHeight(dp(76));
         // 预检不过的包标灰：可见、可点开详情，但不参与"当前版本"竞争
         box.setAlpha(canRun ? 1f : 0.6f);
 
@@ -1772,13 +1802,9 @@ public class MainActivity extends Activity {
         // 中：名称 / 包名 / 标签
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
-        TextView nameView = text(pkg.name, 16, txt, true);
-        nameView.setSingleLine(true);
-        nameView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView nameView = singleLine(text(pkg.name, 16, txt, true));
         mid.addView(nameView);
-        TextView bundleView = text(pkg.bundleName, 12, sub, false);
-        bundleView.setSingleLine(true);
-        bundleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView bundleView = singleLine(text(pkg.bundleName, 12, sub, false));
         mid.addView(bundleView);
 
         LinearLayout tags = new LinearLayout(this);
