@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "versionCode": 16,
-  "versionName": "1.2.13",
-  "url": "https://github.com/180lisilence/hap-runner-HarmonyOS/releases/download/v1.2.13/HapRunner-1.2.13-arkui-x-min.apk",
-  "size": 79884623,
-  "sha256": "cdcccc893e640ff0572b3cbd29ec681b79a56e355702fc21b9e05f0a82b7b4f2",
-  "notes": "真机验证版：标题栏四个图标改自绘单色（去掉彩色 emoji），首次启动说明条改为纯文字；点应用卡片直接运行，详情与包管理走右侧三点或长按；应用详情弹窗改为可滚动、可选中复制；未授权存储权限时状态行明确提示只能运行已导入的包。已在 HONOR NTN-AN20 / Android 12 实测：启动、扫描、运行 hap、运行状态行、停止、日志导出（含 logcat）均通过。",
-  "publishedAt": "2026-12-01T23:40:00+08:00"
+  "versionCode": 17,
+  "versionName": "1.2.14",
+  "url": "https://github.com/180lisilence/hap-runner-HarmonyOS/releases/download/v1.2.14/HapRunner-1.2.14-arkui-x-min.apk",
+  "size": 79888719,
+  "sha256": "a0cfda03b96406b12a53cb407df61000fdf8bdd5e3b248b44c186e81d9ba8b4a",
+  "notes": "安全与可用性修复：Android 11+ 未授「所有文件访问权限」时首页给出提示条与「去开启」入口，空状态与扫描空结果文案同步指向该权限；扫描结果移到「我的应用」下方并加分区标题与收起；列表渲染加异常保护（单个坏包不再吞掉整块列表，失败可点击重试）；加入列表后自动回到首屏；首次运行前增加来源信任风险确认（仅一次）；设置新增「隐私与权限说明」。本版为代码层修复，未做真机复测。",
+  "publishedAt": "2026-12-02T00:40:00+08:00"
 }

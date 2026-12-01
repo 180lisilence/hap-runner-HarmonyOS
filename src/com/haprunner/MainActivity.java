@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private LinearLayout listBox;
+    private ScrollView homeScroll;
     private LinearLayout foundBox;
     private TextView statusView;
     private TextView scanStatus;
@@ -139,6 +140,7 @@ public class MainActivity extends Activity {
         shell.setBackgroundColor(Color.parseColor(bg));
 
         ScrollView scroll = new ScrollView(this);
+        homeScroll = scroll;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(16), dp(16), dp(16), dp(96));
@@ -155,6 +157,28 @@ public class MainActivity extends Activity {
         header.addView(iconBtn(ICON_SEARCH, "搜索应用", () -> toggleSearch()));
         header.addView(iconBtn(ICON_MORE, "更多", () -> showMoreMenu()));
         root.addView(header);
+
+        // 真机实测：Android 11+ 不给「所有文件访问权限」时，Download 里的 .hap 一个都扫不到，
+        // 但界面上原本没有任何说明，用户会以为扫描坏了。这里直接给出入口。
+        if (Build.VERSION.SDK_INT >= 30 && !HapScanner.canScanAll(this)) {
+            LinearLayout bar = new LinearLayout(this);
+            bar.setOrientation(LinearLayout.HORIZONTAL);
+            bar.setGravity(Gravity.CENTER_VERTICAL);
+            GradientDrawable bgb = new GradientDrawable();
+            bgb.setColor(Color.parseColor(pillBg));
+            bgb.setCornerRadius(dp(10));
+            bar.setBackground(bgb);
+            bar.setPadding(dp(12), dp(8), dp(12), dp(8));
+            TextView t = text("未开启「所有文件访问权限」，现在只能看到已导入的包；开启后可扫描整机 .hap", 11, sub, false);
+            bar.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView go = text("去开启", 12, accent, true);
+            go.setPadding(dp(10), dp(6), dp(2), dp(6));
+            go.setOnClickListener(v -> requestAllFilesAccess());
+            bar.addView(go);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
+            blp.topMargin = dp(10);
+            root.addView(bar, blp);
+        }
 
         // 首次启动的图标说明条，看懂后点一下就不再出现
         if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("seen_hint", false)) {
@@ -220,13 +244,14 @@ public class MainActivity extends Activity {
         scanStatus.setPadding(dp(2), 0, dp(2), dp(8));
         root.addView(scanStatus);
 
-        foundBox = new LinearLayout(this);
-        foundBox.setOrientation(LinearLayout.VERTICAL);
-        root.addView(foundBox, new LinearLayout.LayoutParams(-1, -2));
-
+        // 我的应用列表在前，扫描结果在后：真机上扫描结果会顶到首屏，把用户的卡片挤到看不见
         listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);
         root.addView(listBox, new LinearLayout.LayoutParams(-1, -2));
+
+        foundBox = new LinearLayout(this);
+        foundBox.setOrientation(LinearLayout.VERTICAL);
+        root.addView(foundBox, new LinearLayout.LayoutParams(-1, -2));
 
         // 底部固定：创建应用（导入 .hap）
         TextView create = text("＋ 创建应用", 16, txt, true);
@@ -348,10 +373,29 @@ public class MainActivity extends Activity {
         if (refs.isEmpty()) {
             LinearLayout empty = card();
             empty.addView(text("没有找到 .hap 文件", 13, txt, true));
-            empty.addView(text("可点「选择文件夹」，或先授予存储权限后重新扫描", 11, sub, false));
+            empty.addView(text(Build.VERSION.SDK_INT >= 30 && !HapScanner.canScanAll(this)
+                    ? "这台机器还没给「所有文件访问权限」，扫不到 Download 里的 .hap；点上方「去开启」后重新扫描"
+                    : "可点「选择文件夹」，或先授予存储权限后重新扫描", 11, sub, false));
             foundBox.addView(empty);
             return;
         }
+        // 我的应用在上、扫描结果在下，这里给扫描结果一个明确的分区标题，并允许收起
+        LinearLayout title = new LinearLayout(this);
+        title.setOrientation(LinearLayout.HORIZONTAL);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        title.setPadding(0, dp(14), 0, dp(2));
+        title.addView(text("扫描结果（" + refs.size() + "）", 13, sub, true),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView fold = text("收起", 12, accent, true);
+        fold.setPadding(dp(10), dp(4), dp(2), dp(4));
+        fold.setOnClickListener(v -> {
+            foundBox.removeAllViews();
+            if (scanStatus != null) {
+                scanStatus.setText("已收起扫描结果，可点 ⋮ → 扫描本机 重新扫描");
+            }
+        });
+        title.addView(fold);
+        foundBox.addView(title);
         int limit = Math.min(refs.size(), 50);
         for (int i = 0; i < limit; i++) {
             foundBox.addView(foundRow(refs.get(i)));
@@ -399,6 +443,10 @@ public class MainActivity extends Activity {
                 ui.post(() -> {
                     Toast.makeText(this, "已加入列表", Toast.LENGTH_SHORT).show();
                     refresh();
+                    // 导入后把首屏拉回「我的应用」，否则用户看不到刚加进来的卡片
+                    if (homeScroll != null) {
+                        ui.postDelayed(() -> homeScroll.smoothScrollTo(0, 0), 400);
+                    }
                     if (thenRun) {
                         tryRun(pkg);
                     }
@@ -1025,6 +1073,10 @@ public class MainActivity extends Activity {
         aboutRow.setOnClickListener(v -> showAbout());
         box.addView(aboutRow);
 
+        TextView privacyRow = settingsRow("隐私与权限说明");
+        privacyRow.setOnClickListener(v -> showPrivacy());
+        box.addView(privacyRow);
+
         settingsDialog = new AlertDialog.Builder(this)
                 .setTitle("设置")
                 .setView(scroll)
@@ -1255,6 +1307,28 @@ public class MainActivity extends Activity {
                     if (updateStatus != null) updateStatus.setText("源已更新，点「检查更新」试试");
                 })
                 .setNegativeButton("取消", null).show();
+    }
+
+    /** 最小隐私与权限说明：本应用读什么、不做什么、怎么删 */
+    private void showPrivacy() {
+        String body = "读取什么\n"
+                + "· 你手动选择或扫描到的 .hap 文件（应用会复制一份到自己目录再解析运行）\n"
+                + "· 应用自己的解包缓存与日志目录\n"
+                + "· 运行中的应用的进程信息（PID、PSS 内存、运行时长），仅用于首页状态显示\n\n"
+                + "不做什么\n"
+                + "· 本应用不上传任何文件，也不收集使用统计\n"
+                + "· 运行起来的应用如果自己联网，那是它自己的行为，与本运行器无关\n\n"
+                + "日志\n"
+                + "· 崩溃与运行日志只写在本机（files/logs、外部私有目录 logs）\n"
+                + "· 只有你主动点「导出运行日志」时，才会通过系统分享面板交给你选择的应用\n\n"
+                + "权限说明\n"
+                + "· 存储读取：扫描和读取 .hap（Android 11+ 扫整机还需「所有文件访问权限」，可随时在系统设置撤销）\n"
+                + "· 前台服务与唤醒：运行 .hap 期间保持宿主进程存活\n\n"
+                + "怎么删\n"
+                + "· 单个包：卡片 ⋮ → 删除，会同时删掉它的解包缓存\n"
+                + "· 全部数据：系统设置 → 应用 → HAP 运行器 → 清除数据";
+        new AlertDialog.Builder(this).setTitle("隐私与权限说明").setMessage(body)
+                .setPositiveButton("知道了", null).show();
     }
 
     private void showAbout() {
@@ -1538,19 +1612,34 @@ public class MainActivity extends Activity {
             return;
         }
         List<File> files = new ArrayList<>();
-        for (File f : store.list()) {
-            // 半成品永不入列表：下载器在 files/tmp 里拼包，rename 成功才进抽屉
-            if (f.getName().toLowerCase().endsWith(".tmp")) {
-                continue;
+        try {
+            for (File f : store.list()) {
+                // 半成品永不入列表：下载器在 files/tmp 里拼包，rename 成功才进抽屉
+                if (f.getName().toLowerCase().endsWith(".tmp")) {
+                    continue;
+                }
+                files.add(f);
             }
-            files.add(f);
+        } catch (Throwable t) {
+            Log.e(LOG, "store.list failed", t);
+            listBox.removeAllViews();
+            LinearLayout err = card();
+            err.setPadding(dp(18), dp(20), dp(18), dp(20));
+            err.addView(text("读取应用目录失败", 15, txt, true));
+            err.addView(text(t.getClass().getSimpleName() + "：" + t.getMessage() + "（点这里重试）", 12, sub, false));
+            err.setOnClickListener(v -> refresh());
+            listBox.addView(err);
+            refreshing.set(false);
+            return;
         }
         listBox.removeAllViews();
         if (files.isEmpty()) {
             LinearLayout empty = card();
             empty.setPadding(dp(18), dp(26), dp(18), dp(26));
             empty.addView(text("还没有应用", 18, txt, true));
-            empty.addView(text("点底部「＋ 创建应用」选择一个 .hap；或用右上角 ⋮ 里的「扫描本机」自动导入",
+            empty.addView(text(Build.VERSION.SDK_INT >= 30 && !HapScanner.canScanAll(this)
+                    ? "点底部「＋ 创建应用」选一个 .hap；想自动扫描整机，先点上方「去开启」授予所有文件访问权限"
+                    : "点底部「＋ 创建应用」选择一个 .hap；或用右上角 ⋮ 里的「扫描本机」自动导入",
                     12, sub, false));
             listBox.addView(empty);
             currentPkg = null;
@@ -1591,12 +1680,26 @@ public class MainActivity extends Activity {
                     refreshing.set(false);
                     return;
                 }
-                renderList(list, bestFinal);
-                pruneExtDirs(keepKeys);
-                refreshing.set(false);
-                if (dirty) {
-                    dirty = false;
-                    refresh();
+                try {
+                    renderList(list, bestFinal);
+                    pruneExtDirs(keepKeys);
+                } catch (Throwable t) {
+                    // 真机出现过「导入成功但列表空白」：单点异常不能把整块列表吞掉
+                    Log.e(LOG, "renderList failed: " + list.size(), t);
+                    listBox.removeAllViews();
+                    LinearLayout err = card();
+                    err.setPadding(dp(18), dp(20), dp(18), dp(20));
+                    err.addView(text("应用列表渲染失败", 15, txt, true));
+                    err.addView(text(t.getClass().getSimpleName() + "：" + t.getMessage()
+                            + "（已导入 " + list.size() + " 个包，点这里重试）", 12, sub, false));
+                    err.setOnClickListener(v -> refresh());
+                    listBox.addView(err);
+                } finally {
+                    refreshing.set(false);
+                    if (dirty) {
+                        dirty = false;
+                        refresh();
+                    }
                 }
             });
         }).start();
@@ -1651,10 +1754,19 @@ public class MainActivity extends Activity {
             }
         }
         if (best != null) {
-            listBox.addView(row(best, best.computeVerdict(), true));
+            try {
+                listBox.addView(row(best, best.computeVerdict(), true));
+            } catch (Throwable t) {
+                Log.e(LOG, "render current card failed: " + best.name, t);
+            }
         }
         for (HapPackage p : others) {
-            listBox.addView(row(p, p.computeVerdict(), false));
+            try {
+                listBox.addView(row(p, p.computeVerdict(), false));
+            } catch (Throwable t) {
+                // 单个坏包不能连带其它卡片一起消失
+                Log.e(LOG, "render card failed: " + p.name, t);
+            }
         }
         if (best == null && others.isEmpty()) {
             LinearLayout empty = card();
@@ -1941,7 +2053,35 @@ public class MainActivity extends Activity {
         Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show();
     }
 
+    /** 首次运行前的来源信任提示：.hap 本质是可执行代码，必须让用户明确知道风险 */
+    private boolean confirmTrustOnce(Runnable proceed) {
+        if (getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("trust_ack", false)) {
+            proceed.run();
+            return true;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("首次运行前请确认")
+                .setMessage("HAP 运行器会在你的手机上以本应用的身份执行 .hap 里的代码，不做沙箱隔离。\n\n"
+                        + "· 只运行你自己编译或来源可信的 .hap\n"
+                        + "· 来路不明的包可能读取应用内数据、联网、耗电\n"
+                        + "· 运行时出了问题可从 ⋮ → 导出运行日志 取排查信息\n\n"
+                        + "确认后不再重复提示。")
+                .setPositiveButton("我了解，继续", (d, w) -> {
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("trust_ack", true).apply();
+                    proceed.run();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+        return false;
+    }
+
     private void tryRun(HapPackage pkg) {
+        if (!confirmTrustOnce(() -> tryRunNow(pkg))) {
+            return;
+        }
+    }
+
+    private void tryRunNow(HapPackage pkg) {
         Verdict v = pkg.computeVerdict();
         if (!v.isRunnable()) {
             Log.i(LOG, "tryRun reject code=" + v.code + " pkg=" + pkg.name);
