@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "versionCode": 11,
-  "versionName": "1.2.8",
-  "url": "https://github.com/180lisilence/hap-runner-HarmonyOS/releases/download/v1.2.8/HapRunner-1.2.8-arkui-x-min.apk",
+  "versionCode": 12,
+  "versionName": "1.2.9",
+  "url": "https://github.com/180lisilence/hap-runner-HarmonyOS/releases/download/v1.2.9/HapRunner-1.2.9-arkui-x-min.apk",
   "size": 79876431,
-  "sha256": "c70d13c77e795f423c9d5d8c3dc9d9ef637e596749e3646c98a703ca05aa12e3",
-  "notes": "1.2.8：明暗模式支持跟随系统（三态切换）；抽屉新增搜索过滤；应用详情支持复制信息与删除此包（连带解包缓存）；新增存储与缓存卡片并可一键清理解包缓存。",
-  "publishedAt": "2026-12-01T20:03:54+08:00"
+  "sha256": "0b7a52b62925ec626959e270a4bc28ea8a9adcfddc84b4429e01a29990546b18",
+  "notes": "1.2.9：首页改版为「我的应用」卡片式列表——标题栏图标（明暗/官网/搜索/更多）、分类标签（全部/可运行/异常）、卡片状态点与 ⋮ 菜单（运行/详情/复制/删除）、底部固定「创建应用」；设备、存储与缓存、检查更新、设置收进「更多」菜单。明暗两套配色同步适配。",
+  "publishedAt": "2026-12-01T20:44:35+08:00"
 }

@@ -21,6 +21,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -78,6 +79,12 @@ public class MainActivity extends Activity {
     /** 抽屉搜索关键词（小写），空串表示不过滤 */
     private String filter = "";
 
+    /** 分类筛选：all / ok / bad */
+    private String category = "all";
+
+    private LinearLayout chipsBox;
+    private EditText searchBox;
+
     /** 当前版本卡片容器（抽屉里"该用哪一份"的显式出口） */
     private LinearLayout curBox;
     /** 抽屉目录变化标记：FileObserver 只当信号，不做业务判断 */
@@ -116,87 +123,28 @@ public class MainActivity extends Activity {
         store = new HapStore(this);
         scanner = new HapScanner(this);
 
+        FrameLayout shell = new FrameLayout(this);
+        shell.setBackgroundColor(Color.parseColor(bg));
+
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Color.parseColor(bg));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(18), dp(16), dp(28));
+        root.setPadding(dp(16), dp(16), dp(16), dp(96));
         scroll.addView(root, new ViewGroup.LayoutParams(-1, -2));
-        setContentView(scroll);
+        shell.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text("HAP 运行器", 24, txt, true);
-        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, -2, 1f);
-        header.addView(title, titleLp);
-        TextView settings = pill("设置", pillBg, pillFg);
-        settings.setOnClickListener(v -> showSettings());
-        header.addView(settings, new LinearLayout.LayoutParams(-2, -2));
+        TextView title = text("我的应用", 24, txt, true);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        header.addView(iconBtn(isDarkTheme() ? "☀" : "☾", () -> toggleTheme()));
+        header.addView(iconBtn("🌐", () -> openOfficialSite()));
+        header.addView(iconBtn("🔍", () -> toggleSearch()));
+        header.addView(iconBtn("⋮", () -> showMoreMenu()));
         root.addView(header);
 
-        TextView subtitle = text("打开 HarmonyOS 应用包（.hap）", 12, sub, false);
-        subtitle.setPadding(0, dp(4), 0, dp(14));
-        root.addView(subtitle);
-
-        TextView pick = text("打开 .hap 文件", 15, txt, true);
-        GradientDrawable pb = new GradientDrawable();
-        pb.setColor(Color.parseColor(accent));
-        pb.setCornerRadius(dp(24));
-        pick.setBackground(pb);
-        pick.setGravity(Gravity.CENTER);
-        pick.setPadding(0, dp(13), 0, dp(13));
-        pick.setOnClickListener(v -> openPicker());
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2);
-        plp.bottomMargin = dp(10);
-        root.addView(pick, plp);
-
-        TextView scanBtn = pill("扫描本机", pillBg, pillFg);
-        scanBtn.setOnClickListener(v -> startScan());
-        TextView deepBtn = pill("深度扫描", pillBg, pillFg);
-        deepBtn.setOnClickListener(v -> startScan(true));
-        TextView dirBtn = pill("选择文件夹", pillBg, sub);
-        dirBtn.setOnClickListener(v -> openTreePicker());
-        TextView allBtn = pill("存储权限", pillBg, sub);
-        allBtn.setOnClickListener(v -> requestAllFilesAccess());
-
-        LinearLayout scanRow1 = new LinearLayout(this);
-        scanRow1.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams r1lp = new LinearLayout.LayoutParams(-1, -2);
-        r1lp.bottomMargin = dp(8);
-        LinearLayout.LayoutParams b1lp = new LinearLayout.LayoutParams(0, -2, 1f);
-        b1lp.rightMargin = dp(8);
-        scanBtn.setGravity(Gravity.CENTER);
-        deepBtn.setGravity(Gravity.CENTER);
-        scanRow1.addView(scanBtn, b1lp);
-        scanRow1.addView(deepBtn, new LinearLayout.LayoutParams(0, -2, 1f));
-        root.addView(scanRow1, r1lp);
-
-        LinearLayout scanRow2 = new LinearLayout(this);
-        scanRow2.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams r2lp = new LinearLayout.LayoutParams(-1, -2);
-        r2lp.bottomMargin = dp(10);
-        LinearLayout.LayoutParams b2lp = new LinearLayout.LayoutParams(0, -2, 1f);
-        b2lp.rightMargin = dp(8);
-        dirBtn.setGravity(Gravity.CENTER);
-        allBtn.setGravity(Gravity.CENTER);
-        scanRow2.addView(dirBtn, b2lp);
-        scanRow2.addView(allBtn, new LinearLayout.LayoutParams(0, -2, 1f));
-        root.addView(scanRow2, r2lp);
-
-        scanStatus = text("", 11, sub, false);
-        scanStatus.setPadding(dp(2), 0, dp(2), dp(8));
-        root.addView(scanStatus);
-
-        foundBox = new LinearLayout(this);
-        foundBox.setOrientation(LinearLayout.VERTICAL);
-        root.addView(foundBox, new LinearLayout.LayoutParams(-1, -2));
-
-        statusView = text(runtimeLine(), 12, RuntimeProbe.isReady() ? ok : warn, false);
-        statusView.setPadding(dp(2), 0, dp(2), dp(10));
-        root.addView(statusView);
-
-        // 抽屉搜索：包名 / 应用名 / 版本，边输入边过滤
+        // 搜索框：默认收起，点标题栏放大镜展开
         EditText search = new EditText(this);
         search.setSingleLine(true);
         search.setHint("搜索：包名 / 应用名 / 版本");
@@ -205,12 +153,15 @@ public class MainActivity extends Activity {
         search.setTextColor(Color.parseColor(txt));
         GradientDrawable sb = new GradientDrawable();
         sb.setColor(Color.parseColor(pillBg));
-        sb.setCornerRadius(dp(12));
+        sb.setCornerRadius(dp(14));
         search.setBackground(sb);
         search.setPadding(dp(14), dp(8), dp(14), dp(8));
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
-        slp.bottomMargin = dp(12);
+        slp.topMargin = dp(12);
+        slp.bottomMargin = dp(4);
+        search.setVisibility(View.GONE);
         root.addView(search, slp);
+        searchBox = search;
         search.addTextChangedListener(new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence s, int st, int c, int a) { }
             public void onTextChanged(CharSequence s, int st, int b, int c) { }
@@ -223,16 +174,49 @@ public class MainActivity extends Activity {
             }
         });
 
-        // 应用市场属于更新器（com.updater.app）的职责，运行器不再承载
-        buildDeviceCard(root);
-        buildStorageCard(root);
-        buildCurrentCard(root);
-        startHapsWatcher();
+        // 分类 chips
+        chipsBox = new LinearLayout(this);
+        chipsBox.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+        clp.topMargin = dp(10);
+        clp.bottomMargin = dp(6);
+        root.addView(chipsBox, clp);
+        renderChips();
+
+        statusView = text(runtimeLine(), 11, RuntimeProbe.isReady() ? ok : warn, false);
+        statusView.setPadding(dp(4), dp(2), dp(2), dp(10));
+        root.addView(statusView);
+
+        scanStatus = text("", 11, sub, false);
+        scanStatus.setPadding(dp(2), 0, dp(2), dp(8));
+        root.addView(scanStatus);
+
+        foundBox = new LinearLayout(this);
+        foundBox.setOrientation(LinearLayout.VERTICAL);
+        root.addView(foundBox, new LinearLayout.LayoutParams(-1, -2));
 
         listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);
         root.addView(listBox, new LinearLayout.LayoutParams(-1, -2));
 
+        // 底部固定：创建应用（导入 .hap）
+        TextView create = text("＋ 创建应用", 16, txt, true);
+        GradientDrawable cb = new GradientDrawable();
+        cb.setColor(Color.parseColor(pillBg));
+        cb.setCornerRadius(dp(18));
+        create.setBackground(cb);
+        create.setGravity(Gravity.CENTER);
+        create.setPadding(0, dp(15), 0, dp(15));
+        create.setOnClickListener(v -> openPicker());
+        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(-1, -2);
+        flp.gravity = Gravity.BOTTOM;
+        flp.leftMargin = dp(16);
+        flp.rightMargin = dp(16);
+        flp.bottomMargin = dp(16);
+        shell.addView(create, flp);
+
+        setContentView(shell);
+        startHapsWatcher();
         refresh();
         handleViewIntent(getIntent());
 
@@ -465,6 +449,132 @@ public class MainActivity extends Activity {
         return RuntimeProbe.isReady()
                 ? "运行环境：已就绪，可以打开应用"
                 : "运行环境：未就绪，只能查看和解包";
+    }
+
+    // ------------------------------------------------------------- 首页顶部 / 分类 / 菜单
+
+    /** 标题栏圆形图标按钮 */
+    private TextView iconBtn(String glyph, Runnable action) {
+        TextView t = text(glyph, 17, txt, false);
+        t.setGravity(Gravity.CENTER);
+        t.setMinWidth(dp(38));
+        t.setMinHeight(dp(38));
+        t.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.leftMargin = dp(4);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    private void toggleSearch() {
+        if (searchBox == null) {
+            return;
+        }
+        if (searchBox.getVisibility() == View.GONE) {
+            searchBox.setVisibility(View.VISIBLE);
+            searchBox.requestFocus();
+            android.view.inputmethod.InputMethodManager im =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (im != null) {
+                im.showSoftInput(searchBox, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+            }
+        } else {
+            searchBox.setText("");
+            searchBox.setVisibility(View.GONE);
+        }
+    }
+
+    /** 分类 chip：选中态反转配色 */
+    private TextView chipView(String label, String key) {
+        boolean active = key.equals(category);
+        TextView t = text(label, 14, active ? bg : txt, false);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(Color.parseColor(active ? txt : pillBg));
+        g.setCornerRadius(dp(18));
+        t.setBackground(g);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(16), dp(8), dp(16), dp(8));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.rightMargin = dp(8);
+        t.setLayoutParams(lp);
+        t.setOnClickListener(v -> {
+            category = key;
+            renderChips();
+            refresh();
+        });
+        return t;
+    }
+
+    private void renderChips() {
+        if (chipsBox == null) {
+            return;
+        }
+        chipsBox.removeAllViews();
+        chipsBox.addView(chipView("全部", "all"));
+        chipsBox.addView(chipView("可运行", "ok"));
+        chipsBox.addView(chipView("异常", "bad"));
+        TextView add = text("＋ 添加", 14, sub, false);
+        add.setPadding(dp(12), dp(8), dp(6), dp(8));
+        add.setOnClickListener(v -> openPicker());
+        chipsBox.addView(add);
+    }
+
+    private void showMoreMenu() {
+        String[] items = {"设备与环境", "扫描本机", "深度扫描", "选择文件夹", "存储权限",
+                "存储与缓存", "检查更新", "设置", "关于本运行器"};
+        new AlertDialog.Builder(this)
+                .setTitle("更多")
+                .setItems(items, (d, i) -> {
+                    switch (i) {
+                        case 0: showDeviceDialog(); break;
+                        case 1: startScan(); break;
+                        case 2: startScan(true); break;
+                        case 3: openTreePicker(); break;
+                        case 4: requestAllFilesAccess(); break;
+                        case 5: showStorageDialog(); break;
+                        case 6: showUpdateDialog(); break;
+                        case 7: showSettings(); break;
+                        default: showAbout(); break;
+                    }
+                })
+                .show();
+    }
+
+    private void showDeviceDialog() {
+        String msg = android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL
+                + "\nAndroid " + android.os.Build.VERSION.RELEASE
+                + "（API " + android.os.Build.VERSION.SDK_INT + "）"
+                + "\n\n" + runtimeLine();
+        new AlertDialog.Builder(this).setTitle("设备与环境").setMessage(msg)
+                .setPositiveButton("关闭", null).show();
+    }
+
+    private void showStorageDialog() {
+        new Thread(() -> {
+            long haps = 0;
+            int count = 0;
+            for (File f : store.list()) {
+                if (f.getName().toLowerCase().endsWith(".tmp")) {
+                    continue;
+                }
+                haps += f.length();
+                count++;
+            }
+            long cache = dirSize(extRoot());
+            final String msg = "抽屉：" + count + " 个包 · " + mb(haps)
+                    + "\n解包缓存：" + mb(cache);
+            ui.post(() -> {
+                if (isFinishing()) {
+                    return;
+                }
+                new AlertDialog.Builder(this)
+                        .setTitle("存储与缓存")
+                        .setMessage(msg)
+                        .setPositiveButton("清理缓存", (d, w) -> cleanCache())
+                        .setNegativeButton("关闭", null)
+                        .show();
+            });
+        }, "storage-dialog").start();
     }
 
     // ------------------------------------------------------------- 设置 / 主题 / 关于
@@ -1177,6 +1287,9 @@ public class MainActivity extends Activity {
 
     /** 搜索匹配：文件名、包名、版本号、应用名任一命中即可 */
     private boolean matches(HapPackage p) {
+        if (!matchesCategory(p)) {
+            return false;
+        }
         if (filter.length() == 0) {
             return true;
         }
@@ -1186,6 +1299,15 @@ public class MainActivity extends Activity {
           .append(p.versionLabel() == null ? "" : p.versionLabel()).append(' ')
           .append(p.versionCode);
         return sb.toString().toLowerCase().contains(filter);
+    }
+
+    /** 分类筛选：全部 / 可运行 / 异常 */
+    private boolean matchesCategory(HapPackage p) {
+        if ("all".equals(category)) {
+            return true;
+        }
+        boolean runnable = p.computeVerdict().isRunnable();
+        return "ok".equals(category) ? runnable : !runnable;
     }
 
     /** 顶部"当前版本"卡片：抽屉里哪一份该被用，这里是唯一出口 */
@@ -1317,43 +1439,113 @@ public class MainActivity extends Activity {
     }
 
     private LinearLayout row(HapPackage pkg, Verdict verdict, boolean isCurrent) {
-        LinearLayout box = card();
-        // 预检不过的包标灰：留在列表里可见、可手动试跑，但不参与"当前版本"竞争
-        box.setAlpha(verdict.isRunnable() ? 1f : 0.62f);
-        box.addView(text(pkg.name + (isCurrent ? "  · 当前版本" : ""), 15, txt, true));
-        box.addView(text(pkg.brief(), 12, sub, false));
-        // 同名构建也能靠 包名/版本/构建时间/短哈希 区分
-        box.addView(text(pkg.bundleName + "  ·  " + pkg.buildTimeLabel() + "  ·  " + pkg.shortSha,
-                11, sub, false));
         boolean canRun = verdict.isRunnable();
-        TextView verdictView = text((canRun ? "" : "预检未通过：") + verdict.summary,
-                12, canRun ? ok : warn, false);
-        verdictView.setPadding(0, dp(4), 0, 0);
-        box.addView(verdictView);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(Color.parseColor(card));
+        g.setCornerRadius(dp(16));
+        box.setBackground(g);
+        box.setPadding(dp(12), dp(12), dp(8), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(10);
+        box.setLayoutParams(lp);
+        // 预检不过的包标灰：可见、可点开详情，但不参与"当前版本"竞争
+        box.setAlpha(canRun ? 1f : 0.6f);
 
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setPadding(0, dp(10), 0, 0);
+        // 左：图标方块（首字母）+ 状态点
+        FrameLayout icon = new FrameLayout(this);
+        GradientDrawable ig = new GradientDrawable();
+        ig.setColor(Color.parseColor(pillBg));
+        ig.setCornerRadius(dp(12));
+        icon.setBackground(ig);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(52), dp(52));
+        ilp.rightMargin = dp(12);
+        icon.setLayoutParams(ilp);
 
-        TextView run = pill("运行", accent);
-        run.setOnClickListener(v -> tryRun(pkg));
-        TextView detail = pill("详情", pillBg, txt);
-        detail.setOnClickListener(v -> showDetail(pkg));
-        TextView remove = pill("删除", pillBg, sub);
-        remove.setOnClickListener(v -> {
-            store.delete(pkg.file);
-            refresh();
-        });
+        String tail = pkg.bundleName == null ? "" : pkg.bundleName;
+        int dotAt = tail.lastIndexOf('.');
+        String letter = dotAt >= 0 ? tail.substring(dotAt + 1) : tail;
+        if (letter.isEmpty()) {
+            letter = "H";
+        }
+        TextView glyph = text(letter.substring(0, 1).toUpperCase(), 19, txt, true);
+        glyph.setGravity(Gravity.CENTER);
+        icon.addView(glyph, new FrameLayout.LayoutParams(-1, -1));
 
-        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(-2, -2);
-        lp1.rightMargin = dp(8);
-        actions.addView(run, lp1);
-        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(-2, -2);
-        lp2.rightMargin = dp(8);
-        actions.addView(detail, lp2);
-        actions.addView(remove, new LinearLayout.LayoutParams(-2, -2));
-        box.addView(actions);
+        View dot = new View(this);
+        GradientDrawable dg = new GradientDrawable();
+        dg.setShape(GradientDrawable.OVAL);
+        dg.setColor(Color.parseColor(canRun ? ok : warn));
+        dot.setBackground(dg);
+        FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(dp(10), dp(10));
+        dlp.gravity = Gravity.BOTTOM | Gravity.END;
+        dlp.rightMargin = dp(5);
+        dlp.bottomMargin = dp(5);
+        icon.addView(dot, dlp);
+        box.addView(icon);
+
+        // 中：名称 / 包名 / 标签
+        LinearLayout mid = new LinearLayout(this);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        TextView nameView = text(pkg.name, 16, txt, true);
+        nameView.setSingleLine(true);
+        nameView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        mid.addView(nameView);
+        TextView bundleView = text(pkg.bundleName, 12, sub, false);
+        bundleView.setSingleLine(true);
+        bundleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        mid.addView(bundleView);
+
+        LinearLayout tags = new LinearLayout(this);
+        tags.setOrientation(LinearLayout.HORIZONTAL);
+        tags.setPadding(0, dp(6), 0, 0);
+        TextView kind = pill("HAP", pillBg, canRun ? pillFg : warn);
+        tags.addView(kind);
+        if (isCurrent) {
+            TextView cur = pill("当前版本", accent);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+            clp.leftMargin = dp(6);
+            tags.addView(cur, clp);
+        }
+        mid.addView(tags);
+        box.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        // 右：更多菜单
+        TextView more = text("⋮", 20, sub, false);
+        more.setPadding(dp(8), dp(6), dp(6), dp(6));
+        more.setOnClickListener(v -> pkgMenu(pkg));
+        box.addView(more);
+
+        box.setOnClickListener(v -> showDetail(pkg));
         return box;
+    }
+
+    /** 卡片右侧 ⋮ 菜单 */
+    private void pkgMenu(HapPackage pkg) {
+        String[] items = {"运行", "详情", "复制信息", "删除"};
+        new AlertDialog.Builder(this)
+                .setTitle(pkg.name)
+                .setItems(items, (d, i) -> {
+                    switch (i) {
+                        case 0: tryRun(pkg); break;
+                        case 1: showDetail(pkg); break;
+                        case 2: copyPkgInfo(pkg); break;
+                        default: confirmDelete(pkg); break;
+                    }
+                })
+                .show();
+    }
+
+    private void copyPkgInfo(HapPackage pkg) {
+        String s = pkg.name + "\n包名：" + pkg.bundleName + "\n版本：" + pkg.versionLabel()
+                + "\n大小：" + (pkg.size / 1024 / 1024) + " MB\n构建时间：" + pkg.buildTimeLabel()
+                + "\nSHA256：" + pkg.sha;
+        android.content.ClipboardManager cm =
+                (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("HAP 信息", s));
+        Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show();
     }
 
     private void tryRun(HapPackage pkg) {
