@@ -197,9 +197,9 @@ public class MainActivity extends Activity {
         statusView.setPadding(dp(2), 0, dp(2), dp(10));
         root.addView(statusView);
 
+        buildMarketCard(root);
         buildDeviceCard(root);
         buildCurrentCard(root);
-        buildMarketCard(root);
         startHapsWatcher();
 
         listBox = new LinearLayout(this);
@@ -931,6 +931,7 @@ public class MainActivity extends Activity {
         if (marketStatus == null) return;
         marketStatus.setText("正在读取收件箱…");
         new Thread(() -> {
+            MarketUpdater.hapLocalCode(this);   // 预热抽屉版本缓存，避免主线程解析大 HAP
             final java.util.List<InboxScanner.Entry> list = InboxScanner.scan(this, null);
             ui.post(() -> renderMarket(list));
         }, "market-scan").start();
@@ -953,7 +954,8 @@ public class MainActivity extends Activity {
         marketStatus.setText(list.size() + " 个应用 · " + need + " 个可更新");
 
         for (InboxScanner.Entry e : list) {
-            long local = MarketUpdater.installedCode(this, e.pkg);
+            long local = e.isHap ? MarketUpdater.hapLocalCode(this)
+                    : MarketUpdater.installedCode(this, e.pkg);
             boolean nu = MarketUpdater.needsUpdate(this, e);
 
             LinearLayout row = new LinearLayout(this);
@@ -969,8 +971,9 @@ public class MainActivity extends Activity {
             col.addView(text(line, 11, nu ? accent : sub, false));
             row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
 
-            TextView act = pill(e.isHap ? "放入抽屉" : (local < 0 ? "安装" : "更新"),
-                    nu ? accent : card, nu ? bg : sub);
+            String label = !nu ? "已最新"
+                    : (e.isHap ? "放入抽屉" : (local < 0 ? "安装" : "更新"));
+            TextView act = pill(label, nu ? accent : card, nu ? bg : sub);
             act.setEnabled(nu);
             if (nu) act.setOnClickListener(v -> startUpdate(e, act));
             row.addView(act);

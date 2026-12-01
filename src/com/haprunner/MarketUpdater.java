@@ -40,11 +40,39 @@ public final class MarketUpdater {
         return installedCode(ctx, pkg) >= 0;
     }
 
-    /** 是否需要更新：没装 → 需要；装了但远端更大 → 需要 */
+    /** 抽屉里 HAP 的版本上界；-2 = 未算过，-1 = 抽屉为空或读不出 */
+    private static volatile long hapLocal = -2;
+
+    /** 是否需要更新：没装 → 需要；装了但远端更大 → 需要（HAP 以抽屉内最高版本为准） */
     public static boolean needsUpdate(Context ctx, InboxScanner.Entry e) {
-        long local = installedCode(ctx, e.pkg);
+        long local = e.isHap ? hapLocalCode(ctx) : installedCode(ctx, e.pkg);
         if (local < 0) return true;
         return e.code > local;
+    }
+
+    /** 抽屉里 HAP 的最高 versionCode。解析较慢，结果缓存，写入后需 invalidate */
+    public static long hapLocalCode(Context ctx) {
+        long cached = hapLocal;
+        if (cached != -2) return cached;
+        long best = -1;
+        File dir = hapsDir(ctx);
+        File[] fs = dir == null ? null : dir.listFiles();
+        if (fs != null) {
+            for (File f : fs) {
+                if (!f.getName().toLowerCase().endsWith(".hap")) continue;
+                try {
+                    int c = HapPackage.parse(f).versionCode;
+                    if (c > best) best = c;
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        hapLocal = best;
+        return best;
+    }
+
+    public static void invalidateHapCache() {
+        hapLocal = -2;
     }
 
     /** 抽屉目录（HAP 存放处），与 MainActivity 使用同一路径 */
@@ -74,6 +102,7 @@ public final class MarketUpdater {
             File dst = new File(dir, safeName(e.pkg + "-" + e.version) + ".hap");
             copy(got, dst);
             got.delete();
+            invalidateHapCache();
             if (cb != null) cb.onText("已放入抽屉：" + dst.getName());
             return;
         }
