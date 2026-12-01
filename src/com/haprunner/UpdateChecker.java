@@ -38,10 +38,11 @@ public final class UpdateChecker {
     private static final String PREFS = "hap_runner";
     private static final String KEY_CUSTOM = "update_manifest_url";
 
-    /** 内置候选清单。Gitee 优先（手机端实测可达，默认分支 main），局域网直连放最后 */
+    /** 内置候选清单：GitHub 优先，Gitee 次之，自建服务器 8083（支持 Range）做保底，局域网最后 */
     public static final String[] BUILTIN_SOURCES = {
-            "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/raw/main/latest.json",
-            "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/releases/download/latest/latest.json",
+            "https://raw.githubusercontent.com/180lisilence/hap-runner-HarmonyOS/main/latest.json",
+            "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/raw/main/latest-gitee.json",
+            "http://206.187.214.190:8083/latest.json",
             "http://192.168.137.1:8080/latest.json",
     };
 
@@ -67,6 +68,8 @@ public final class UpdateChecker {
         public String sha256 = "";
         public String notes = "";
         public String source = "";
+        /** 备选下载地址：本次 fetch 里其他源给出的同版本链接 */
+        public final List<String> fallbacks = new ArrayList<>();
 
         public String describe() {
             return (name.isEmpty() ? String.valueOf(code) : name) + " (" + code + ")";
@@ -102,15 +105,27 @@ public final class UpdateChecker {
 
     /** 依次尝试所有源，返回 versionCode 最大的一份；全失败返回 null */
     public static Info fetch(Context ctx, List<String> tried) {
-        Info best = null;
+        List<Info> all = new ArrayList<>();
         for (String url : sources(ctx)) {
             if (tried != null) tried.add(url);
             try {
                 Info i = fetchOne(url);
-                if (i != null && i.code > 0 && (best == null || i.code > best.code)) best = i;
+                if (i != null && i.code > 0) all.add(i);
             } catch (Exception e) {
                 Log.w(LOG, "清单源不可用 " + url + " : " + e);
             }
+        }
+        if (all.isEmpty()) return null;
+
+        Info best = null;
+        for (Info i : all) {
+            if (best == null || i.code > best.code) best = i;
+        }
+        // 其余源的下载地址作为回退：某个源下载不通时自动换下一个，不必让用户手点
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        seen.add(best.url);
+        for (Info i : all) {
+            if (i.url != null && !i.url.isEmpty() && seen.add(i.url)) best.fallbacks.add(i.url);
         }
         return best;
     }
@@ -229,14 +244,40 @@ public final class UpdateChecker {
 
     // -------------------------------------------------------------- 下载
 
+    /** 依次尝试主地址与回退地址，任一成功即返回；全部失败抛最后一个异常 */
     public static File download(Context ctx, Info info, Progress p, Cancel cancel) throws Exception {
-        if (info == null || info.url.isEmpty()) throw new IOException("清单里没有下载地址");
+        if (info == null) throw new IOException("清单为空");
+        List<String> urls = new ArrayList<>();
+        if (info.url != null && !info.url.isEmpty()) urls.add(info.url);
+        urls.addAll(info.fallbacks);
+        if (urls.isEmpty()) throw new IOException("清单里没有下载地址");
+
+        Exception last = null;
+        for (int k = 0; k < urls.size(); k++) {
+            if (cancel != null && cancel.cancelled()) throw new IOException("已取消");
+            String u = urls.get(k);
+            try {
+                if (k > 0) p.onText("主源失败，换源重试（第 " + (k + 1) + "/" + urls.size() + " 个地址）");
+                return downloadOne(ctx, info, u, p, cancel);
+            } catch (Exception e) {
+                last = e;
+                if (cancel != null && cancel.cancelled()) throw e;
+                Log.w(LOG, "下载源失败 " + u + " : " + e);
+            }
+        }
+        throw last != null ? last : new IOException("全部下载源都失败");
+    }
+
+    private static File downloadOne(Context ctx, Info info, String url, Progress p, Cancel cancel)
+            throws Exception {
         File dir = new File(ctx.getExternalFilesDir(null), "updates");
         if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建目录 " + dir);
 
         String safe = info.name == null ? "" : info.name.replaceAll("[^0-9A-Za-z._-]", "_");
         if (safe.isEmpty()) safe = String.valueOf(info.code);
-        File part = new File(dir, "update-" + safe + ".part");
+        // part 名带源指纹：不同源的半包不会互相拼接
+        String tag = Integer.toHexString(url.hashCode());
+        File part = new File(dir, "update-" + safe + "-" + tag + ".part");
         File out = new File(dir, "update-" + safe + ".apk");
 
         if (out.exists() && info.size > 0 && out.length() == info.size) {
@@ -250,7 +291,7 @@ public final class UpdateChecker {
 
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(info.url).openConnection();
+            c = (HttpURLConnection) new URL(url).openConnection();
             c.setConnectTimeout(6000);
             c.setReadTimeout(20000);
             c.setRequestProperty("User-Agent", "HapRunner-Update/1");
@@ -269,7 +310,7 @@ public final class UpdateChecker {
             if (total > 0 && done >= total) {
                 // 本地已下满，直接校验
             } else {
-                p.onText(append ? "断点续传，从 " + (start / 1024) + " KB 继续" : "开始下载 " + info.url);
+                p.onText(append ? "断点续传，从 " + (start / 1024) + " KB 继续" : "开始下载 " + url);
                 try (InputStream in = c.getInputStream();
                      OutputStream os = new FileOutputStream(part, append)) {
                     byte[] buf = new byte[8192];

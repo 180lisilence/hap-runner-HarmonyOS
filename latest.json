@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "versionCode": 3,
-  "versionName": "1.2.0",
-  "url": "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/releases/download/v1.2.0/HapRunner-1.2.0-arkui-x.apk",
-  "size": 91083781,
-  "sha256": "004b8a723a8dd9b51b9aafc92af8195c6207a8c9694b5ce1163f0b5814e8e0fc",
-  "notes": "应用自更新：Gitee 多源回退 / 断点续传 / SHA-256 校验 / 系统安装器",
-  "publishedAt": "2026-12-01T09:53:55+08:00"
+  "versionCode": 4,
+  "versionName": "1.2.1",
+  "url": "https://github.com/180lisilence/hap-runner-HarmonyOS/releases/download/v1.2.1/HapRunner-1.2.1-arkui-x.apk",
+  "size": 91087877,
+  "sha256": "a01286c0f37c1102bd02ec07db7a4d9ea64f4e18ec3d4073952d55fa3fc0d036",
+  "notes": "1.2.1：GitHub/Gitee/自建8083 三源回退；源不通自动换源下载；断点续传按源隔离",
+  "publishedAt": "2026-12-01T10:50:44+08:00"
 }

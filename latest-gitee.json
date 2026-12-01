@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "versionCode": 4,
+  "versionName": "1.2.1",
+  "url": "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/releases/download/v1.2.1/HapRunner-1.2.1-arkui-x.apk",
+  "size": 91087877,
+  "sha256": "a01286c0f37c1102bd02ec07db7a4d9ea64f4e18ec3d4073952d55fa3fc0d036",
+  "notes": "1.2.1：GitHub/Gitee/自建8083 三源回退；源不通自动换源下载；断点续传按源隔离",
+  "publishedAt": "2026-12-01T10:50:44+08:00"
+}
