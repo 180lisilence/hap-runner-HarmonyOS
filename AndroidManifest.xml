@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.haprunner"
-    android:versionCode="8"
-    android:versionName="1.2.5">
+    android:versionCode="9"
+    android:versionName="1.2.6">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 自更新：把下载好的 APK 交给系统安装器 -->
@@ -19,7 +19,8 @@
 
     <application
         android:label="HAP 运行器"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false"
         android:requestLegacyExternalStorage="true"
