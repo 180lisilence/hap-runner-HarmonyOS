@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "versionCode": 12,
-  "versionName": "1.2.9",
-  "url": "https://github.com/180lisilence/hap-runner-HarmonyOS/releases/download/v1.2.9/HapRunner-1.2.9-arkui-x-min.apk",
+  "versionCode": 13,
+  "versionName": "1.2.10",
+  "url": "https://github.com/180lisilence/hap-runner-HarmonyOS/releases/download/v1.2.10/HapRunner-1.2.10-arkui-x-min.apk",
   "size": 79876431,
-  "sha256": "0b7a52b62925ec626959e270a4bc28ea8a9adcfddc84b4429e01a29990546b18",
-  "notes": "1.2.9：首页改版为「我的应用」卡片式列表——标题栏图标（明暗/官网/搜索/更多）、分类标签（全部/可运行/异常）、卡片状态点与 ⋮ 菜单（运行/详情/复制/删除）、底部固定「创建应用」；设备、存储与缓存、检查更新、设置收进「更多」菜单。明暗两套配色同步适配。",
-  "publishedAt": "2026-12-01T20:44:35+08:00"
+  "sha256": "705bc31be8eef9e753138a215c6bf209d7de740637561ce062f7d686a297cd8f",
+  "notes": "1.2.10：卡片支持长按快捷菜单；搜索展开时返回键先收起搜索；空状态引导改为底部创建应用/扫描本机。",
+  "publishedAt": "2026-12-01T20:52:19+08:00"
 }

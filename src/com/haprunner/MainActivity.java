@@ -410,6 +410,19 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onBackPressed() {
+        // 搜索框展开时，返回键先收起搜索，而不是直接退出
+        if (searchBox != null && searchBox.getVisibility() == View.VISIBLE) {
+            searchBox.setText("");
+            searchBox.setVisibility(View.GONE);
+            filter = "";
+            refresh();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         resumed = true;
@@ -1180,8 +1193,10 @@ public class MainActivity extends Activity {
         listBox.removeAllViews();
         if (files.isEmpty()) {
             LinearLayout empty = card();
-            empty.addView(text("还没有应用", 14, txt, true));
-            empty.addView(text("点「打开 .hap 文件」选择应用包，或先扫描本机", 12, sub, false));
+            empty.setPadding(dp(18), dp(26), dp(18), dp(26));
+            empty.addView(text("还没有应用", 18, txt, true));
+            empty.addView(text("点底部「＋ 创建应用」选择一个 .hap；或用右上角 ⋮ 里的「扫描本机」自动导入",
+                    12, sub, false));
             listBox.addView(empty);
             currentPkg = null;
             renderCurrent();
@@ -1519,6 +1534,10 @@ public class MainActivity extends Activity {
         box.addView(more);
 
         box.setOnClickListener(v -> showDetail(pkg));
+        box.setOnLongClickListener(v -> {
+            pkgMenu(pkg);
+            return true;
+        });
         return box;
     }
 
