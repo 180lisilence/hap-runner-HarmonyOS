@@ -201,7 +201,10 @@ if (-not (Test-Path $ks)) {
     -dname 'CN=Android Debug,O=Android,C=US' -keyalg RSA -keysize 2048 -validity 10000 > $null 2>&1
 }
 $tag = if ($withRuntime) { 'arkui-x' } else { 'lite' }
-$signed = Join-Path $dist ("HapRunner-1.1.0-{0}.apk" -f $tag)
+# 产物名跟着 manifest 里的 versionName 走，避免发版时忘改文件名
+$vm = [regex]::Match($mf, 'android:versionName="([^"]+)"').Groups[1].Value
+if (-not $vm) { $vm = '1.1.0' }
+$signed = Join-Path $dist ("HapRunner-{0}-{1}.apk" -f $vm, $tag)
 & (Join-Path $bt 'apksigner.bat') sign --ks $ks --ks-pass pass:android --key-pass pass:android `
   --min-sdk-version 26 --out $signed $aligned
 if ($LASTEXITCODE -ne 0) { throw 'apksigner failed' }

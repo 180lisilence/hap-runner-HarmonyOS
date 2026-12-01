@@ -12,6 +12,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Build;
+import android.os.FileObserver;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -29,6 +30,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
@@ -61,6 +63,46 @@ public class MainActivity extends Activity {
     private HapStore store;
     private HapScanner scanner;
     private AlertDialog settingsDialog;
+
+    // 自更新（设置页 →「应用更新」）状态机：0 空闲 / 1 检查中 / 2 已发现 / 3 下载中 / 4 已下载
+    private AlertDialog updateDialog;
+    private TextView updateStatus;
+    private TextView updateAction;
+    private android.widget.ProgressBar updateBar;
+    private int updateStage;
+    private UpdateChecker.Info updatePending;
+    private File installPendingApk;
+    private final java.util.concurrent.atomic.AtomicBoolean updateCancel =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    /** 当前版本卡片容器（抽屉里"该用哪一份"的显式出口） */
+    private LinearLayout curBox;
+    /** 抽屉目录变化标记：FileObserver 只当信号，不做业务判断 */
+    private volatile boolean dirty;
+    /** 只有前台可见时才响应变化，后台只置脏标记 */
+    private boolean resumed;
+    /** refresh 幂等锁，防下载回调 / FileObserver / onResume 三处同时重入 */
+    private final java.util.concurrent.atomic.AtomicBoolean refreshing =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    /** 解析缓存：路径 -> (size, mtime, 结果)，抽屉里堆多份大包时避免重复算 SHA-256 */
+    private final java.util.concurrent.ConcurrentHashMap<String, Cached> parseCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    /** 当前版本（预检通过里 versionCode 最大、同版本取最新写入的那份） */
+    private HapPackage currentPkg;
+    private FileObserver hapsObserver;
+    private Runnable pendingRefresh;
+
+    private static class Cached {
+        final long size;
+        final long mtime;
+        final HapPackage pkg;
+
+        Cached(long size, long mtime, HapPackage pkg) {
+            this.size = size;
+            this.mtime = mtime;
+            this.pkg = pkg;
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -152,6 +194,8 @@ public class MainActivity extends Activity {
         root.addView(statusView);
 
         buildDeviceCard(root);
+        buildCurrentCard(root);
+        startHapsWatcher();
 
         listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);
@@ -352,9 +396,37 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         if (statusView != null) {
             statusView.setText(runtimeLine());
         }
+        // 后台期间抽屉被写入（自动下载或外部投放）时，回到前台补一次刷新
+        if (dirty && !isFinishing()) {
+            dirty = false;
+            refresh();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        resumed = false;
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (hapsObserver != null) {
+            try {
+                hapsObserver.stopWatching();
+            } catch (Throwable ignored) {
+            }
+            hapsObserver = null;
+        }
+        if (pendingRefresh != null) {
+            ui.removeCallbacks(pendingRefresh);
+            pendingRefresh = null;
+        }
+        super.onDestroy();
     }
 
     private String runtimeLine() {
@@ -407,6 +479,14 @@ public class MainActivity extends Activity {
         themeRow.setOnClickListener(v -> toggleTheme());
         box.addView(themeRow);
 
+        TextView updateRow = settingsRow("应用更新：" + UpdateChecker.localName(this)
+                + " (" + UpdateChecker.localCode(this) + ")");
+        updateRow.setOnClickListener(v -> {
+            if (settingsDialog != null) { settingsDialog.dismiss(); settingsDialog = null; }
+            showUpdateDialog();
+        });
+        box.addView(updateRow);
+
         TextView repoRow = settingsRow("下载源地址");
         repoRow.setOnClickListener(v -> editRepoBase());
         box.addView(repoRow);
@@ -452,6 +532,197 @@ public class MainActivity extends Activity {
                     RuntimeManager.setRepoBase(base);
                     Toast.makeText(this, "下载源已保存", Toast.LENGTH_SHORT).show();
                     showSettings();
+                })
+                .setNegativeButton("取消", null).show();
+    }
+
+    // ------------------------------------------------------------- 应用自更新
+
+    private void showUpdateDialog() {
+        if (updateDialog != null) { updateDialog.dismiss(); updateDialog = null; }
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(12), dp(18), dp(6));
+
+        box.addView(text("当前版本 " + UpdateChecker.localName(this)
+                + "  (" + UpdateChecker.localCode(this) + ")", 16, txt, true));
+
+        updateStatus = text("点「检查更新」从 Gitee 获取新版本，只有这一个功能会联网", 12, sub, false);
+        updateStatus.setPadding(0, dp(10), 0, dp(10));
+        box.addView(updateStatus);
+
+        updateBar = new android.widget.ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        updateBar.setMax(100);
+        updateBar.setVisibility(View.GONE);
+        try {
+            updateBar.setProgressTintList(
+                    android.content.res.ColorStateList.valueOf(Color.parseColor(accent)));
+            updateBar.setProgressBackgroundTintList(
+                    android.content.res.ColorStateList.valueOf(Color.parseColor(pillBg)));
+        } catch (Throwable ignored) {
+        }
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, dp(6));
+        blp.bottomMargin = dp(10);
+        box.addView(updateBar, blp);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+
+        updateAction = pill("检查更新", accent);
+        updateAction.setPadding(dp(20), dp(10), dp(20), dp(10));
+        updateAction.setOnClickListener(v -> onUpdateAction());
+        actions.addView(updateAction, new LinearLayout.LayoutParams(-2, -2));
+
+        TextView src = pill("换源", pillBg);
+        src.setPadding(dp(14), dp(10), dp(14), dp(10));
+        src.setOnClickListener(v -> editUpdateSource());
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
+        slp.leftMargin = dp(10);
+        actions.addView(src, slp);
+        box.addView(actions);
+
+        TextView hint = text("源：" + (UpdateChecker.getCustomSource(this).isEmpty()
+                ? "内置 Gitee（可换源）" : UpdateChecker.getCustomSource(this)), 10, sub, false);
+        hint.setPadding(0, dp(8), 0, 0);
+        box.addView(hint);
+
+        updateStage = 0;
+        updatePending = null;
+        installPendingApk = null;
+
+        updateDialog = new AlertDialog.Builder(this)
+                .setView(box)
+                .setPositiveButton("关闭", null)
+                .show();
+        updateDialog.setOnDismissListener(d -> { if (updateDialog == d) updateDialog = null; });
+    }
+
+    private void onUpdateAction() {
+        if (updateStage == 1) return;
+        if (updateStage == 3) {
+            updateCancel.set(true);
+            updateAction.setEnabled(false);
+            updateAction.setText("正在停止…");
+            return;
+        }
+        if (updateStage == 2) { startUpdateDownload(); return; }
+        if (updateStage == 4) {
+            if (installPendingApk == null) { startUpdateCheck(); return; }
+            boolean ok = UpdateChecker.install(this, installPendingApk);
+            if (!ok) {
+                updateStatus.setText("缺少「安装未知应用」权限，已打开设置页；授权后回来再点「安装」");
+            }
+            return;
+        }
+        startUpdateCheck();
+    }
+
+    private void startUpdateCheck() {
+        if (updateStage == 1 || updateStage == 3) return;
+        updateStage = 1;
+        updateAction.setEnabled(false);
+        updateAction.setText("检查中…");
+        updateStatus.setText("正在联系 Gitee / 局域网源 …");
+
+        final List<String> tried = new ArrayList<>();
+        new Thread(() -> {
+            final UpdateChecker.Info info = UpdateChecker.fetch(MainActivity.this, tried);
+            ui.post(() -> {
+                updateAction.setEnabled(true);
+                if (info == null) {
+                    updateStage = 0;
+                    updateAction.setText("重新检查");
+                    updateStatus.setText("所有源都没取到清单（试过 " + tried.size()
+                            + " 个地址，可在「换源」里填自己的）");
+                    return;
+                }
+                long local = UpdateChecker.localCode(MainActivity.this);
+                if (info.code <= local) {
+                    updateStage = 0;
+                    updateAction.setText("已是最新");
+                    updateStatus.setText("远端 " + info.describe() + "，不比当前 " + local
+                            + " 新。\n源：" + info.source);
+                    return;
+                }
+                updatePending = info;
+                updateStage = 2;
+                updateAction.setText("下载并安装");
+                updateStatus.setText("发现新版本 " + info.describe()
+                        + (info.size > 0 ? "  ·  " + (info.size / 1024 / 1024) + " MB" : "")
+                        + "\n" + (info.notes == null || info.notes.isEmpty() ? info.url : info.notes));
+            });
+        }, "update-check").start();
+    }
+
+    private void startUpdateDownload() {
+        if (updatePending == null) return;
+        updateStage = 3;
+        updateCancel.set(false);
+        updateAction.setEnabled(true);
+        updateAction.setText("取消");
+        updateBar.setVisibility(View.VISIBLE);
+        updateBar.setProgress(0);
+        updateStatus.setText("准备下载 …");
+
+        new Thread(() -> {
+            try {
+                final File apk = UpdateChecker.download(MainActivity.this, updatePending,
+                        new UpdateChecker.Progress() {
+                            @Override
+                            public void onProgress(int percent, long done, long total) {
+                                ui.post(() -> {
+                                    if (percent >= 0) updateBar.setProgress(percent);
+                                    updateStatus.setText("下载中 "
+                                            + (percent >= 0 ? percent + "%  " : "")
+                                            + (done / 1024 / 1024) + " MB"
+                                            + (total > 0 ? " / " + (total / 1024 / 1024) + " MB" : ""));
+                                });
+                            }
+
+                            @Override
+                            public void onText(String t) {
+                                ui.post(() -> updateStatus.setText(t));
+                            }
+                        },
+                        () -> updateCancel.get());
+                ui.post(() -> {
+                    updateStage = 4;
+                    installPendingApk = apk;
+                    updateAction.setEnabled(true);
+                    updateAction.setText("安装");
+                    updateBar.setProgress(100);
+                    updateStatus.setText("已下载并校验通过：" + apk.getName()
+                            + "\n点「安装」交给系统安装器");
+                });
+            } catch (Exception e) {
+                ui.post(() -> {
+                    boolean cancelled = updateCancel.get();
+                    updateStage = cancelled ? 2 : 0;
+                    updateAction.setEnabled(true);
+                    updateAction.setText(cancelled ? "继续下载" : "重新检查");
+                    updateStatus.setText(cancelled
+                            ? "已取消，已下载的部分保留，可续传"
+                            : "下载失败：" + e.getMessage());
+                });
+            }
+        }, "update-download").start();
+    }
+
+    private void editUpdateSource() {
+        final EditText input = new EditText(this);
+        input.setText(UpdateChecker.getCustomSource(this));
+        input.setHint("https://gitee.com/<用户>/<仓库>/raw/master/latest.json");
+        input.setPadding(dp(16), dp(10), dp(16), dp(10));
+        new AlertDialog.Builder(this)
+                .setTitle("自定义更新源")
+                .setMessage("留空则只用内置 Gitee 源。填任意返回清单 JSON 的地址都可以，局域网 HTTP 也行。")
+                .setView(input)
+                .setPositiveButton("保存", (d, w) -> {
+                    UpdateChecker.setCustomSource(this, input.getText().toString());
+                    Toast.makeText(this, "已保存", Toast.LENGTH_SHORT).show();
+                    if (updateStatus != null) updateStatus.setText("源已更新，点「检查更新」试试");
                 })
                 .setNegativeButton("取消", null).show();
     }
@@ -588,25 +859,203 @@ public class MainActivity extends Activity {
     }
 
     private void refresh() {
-        if (listBox == null) {
+        if (listBox == null || isFinishing()) {
             return;
         }
+        if (!refreshing.compareAndSet(false, true)) {
+            dirty = true;
+            return;
+        }
+        List<File> files = new ArrayList<>();
+        for (File f : store.list()) {
+            // 半成品永不入列表：下载器在 files/tmp 里拼包，rename 成功才进抽屉
+            if (f.getName().toLowerCase().endsWith(".tmp")) {
+                continue;
+            }
+            files.add(f);
+        }
         listBox.removeAllViews();
-        List<File> files = store.list();
-        Set<String> keepKeys = new HashSet<>();
         if (files.isEmpty()) {
             LinearLayout empty = card();
             empty.addView(text("还没有应用", 14, txt, true));
             empty.addView(text("点「打开 .hap 文件」选择应用包，或先扫描本机", 12, sub, false));
             listBox.addView(empty);
-        } else {
-            for (File f : files) {
-                HapPackage pkg = HapPackage.parse(f);
-                keepKeys.add(pkg.storageKey());
-                listBox.addView(row(pkg));
-            }
+            currentPkg = null;
+            renderCurrent();
+            refreshing.set(false);
+            return;
         }
-        pruneExtDirs(keepKeys);
+        listBox.addView(text("读取中…", 12, sub, false));
+
+        new Thread(() -> {
+            List<HapPackage> list = new ArrayList<>();
+            Set<String> keepKeys = new HashSet<>();
+            for (File f : files) {
+                try {
+                    HapPackage pkg = parseCached(f);
+                    list.add(pkg);
+                    keepKeys.add(pkg.storageKey());
+                } catch (Throwable ignored) {
+                }
+            }
+            // 当前版本 = 预检通过的里面 versionCode 最大的那份；同版本取最后写入的。
+            // 预检不过的包仍在列表里可见（灰色），但不参与"当前版本"竞争。
+            HapPackage best = null;
+            for (HapPackage p : list) {
+                if (!p.computeVerdict().isRunnable()) {
+                    continue;
+                }
+                if (best == null
+                        || p.versionCode > best.versionCode
+                        || (p.versionCode == best.versionCode
+                            && p.file.lastModified() > best.file.lastModified())) {
+                    best = p;
+                }
+            }
+            final HapPackage bestFinal = best;
+            ui.post(() -> {
+                if (isFinishing() || listBox == null) {
+                    refreshing.set(false);
+                    return;
+                }
+                renderList(list, bestFinal);
+                pruneExtDirs(keepKeys);
+                refreshing.set(false);
+                if (dirty) {
+                    dirty = false;
+                    refresh();
+                }
+            });
+        }).start();
+    }
+
+    private void renderList(List<HapPackage> list, HapPackage best) {
+        listBox.removeAllViews();
+        currentPkg = best;
+        List<HapPackage> others = new ArrayList<>();
+        for (HapPackage p : list) {
+            if (best != null && p.file != null && best.file != null
+                    && p.file.getAbsolutePath().equals(best.file.getAbsolutePath())) {
+                continue;
+            }
+            others.add(p);
+        }
+        others.sort(new java.util.Comparator<HapPackage>() {
+            @Override
+            public int compare(HapPackage a, HapPackage b) {
+                int c = Integer.compare(b.versionCode, a.versionCode);
+                if (c != 0) {
+                    return c;
+                }
+                return Long.compare(b.file.lastModified(), a.file.lastModified());
+            }
+        });
+        if (best != null) {
+            listBox.addView(row(best, best.computeVerdict(), true));
+        }
+        for (HapPackage p : others) {
+            listBox.addView(row(p, p.computeVerdict(), false));
+        }
+        if (best == null && others.isEmpty()) {
+            LinearLayout empty = card();
+            empty.addView(text("还没有应用", 14, txt, true));
+            empty.addView(text("点「打开 .hap 文件」选择应用包，或先扫描本机", 12, sub, false));
+            listBox.addView(empty);
+        }
+        renderCurrent();
+    }
+
+    /** 顶部"当前版本"卡片：抽屉里哪一份该被用，这里是唯一出口 */
+    private void buildCurrentCard(LinearLayout root) {
+        curBox = new LinearLayout(this);
+        curBox.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor(card));
+        bg.setCornerRadius(dp(14));
+        curBox.setBackground(bg);
+        curBox.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(14);
+        root.addView(curBox, lp);
+    }
+
+    private void renderCurrent() {
+        if (curBox == null) {
+            return;
+        }
+        curBox.removeAllViews();
+        curBox.addView(text("当前版本", 13, sub, false));
+        if (currentPkg == null) {
+            curBox.addView(text("还没有可用版本", 16, txt, true));
+            curBox.addView(text("抽屉里放一份通过预检的 HAP，它会自动上位", 11, sub, false));
+            return;
+        }
+        curBox.addView(text(currentPkg.versionLabel(), 20, txt, true));
+        curBox.addView(text(currentPkg.name + "  ·  " + (currentPkg.size / 1024 / 1024) + " MB  ·  "
+                + currentPkg.shortSha, 11, sub, false));
+        TextView run = pill("运行最新", accent);
+        run.setOnClickListener(v -> {
+            if (currentPkg != null) {
+                tryRun(currentPkg);
+            }
+        });
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, -2);
+        rlp.topMargin = dp(10);
+        curBox.addView(run, rlp);
+    }
+
+    /** 监听抽屉目录：事件类型不可靠，任何变化都只当信号，500ms 合并一次 */
+    private void startHapsWatcher() {
+        if (hapsObserver != null) {
+            return;
+        }
+        hapsObserver = new FileObserver(store.dir().getAbsolutePath(),
+                FileObserver.CREATE | FileObserver.CLOSE_WRITE | FileObserver.MOVED_TO
+                        | FileObserver.MOVED_FROM | FileObserver.DELETE) {
+            @Override
+            public void onEvent(int event, String path) {
+                markDirty();
+            }
+        };
+        try {
+            hapsObserver.startWatching();
+        } catch (Throwable t) {
+            Log.w(LOG, "haps observer start failed: " + t.getMessage());
+        }
+    }
+
+    private void markDirty() {
+        ui.post(() -> {
+            dirty = true;
+            if (!resumed) {
+                return;
+            }
+            if (pendingRefresh != null) {
+                ui.removeCallbacks(pendingRefresh);
+            }
+            pendingRefresh = () -> {
+                pendingRefresh = null;
+                if (!resumed || isFinishing()) {
+                    return;
+                }
+                dirty = false;
+                refresh();
+            };
+            ui.postDelayed(pendingRefresh, 500);
+        });
+    }
+
+    private HapPackage parseCached(File f) {
+        String key = f.getAbsolutePath();
+        long size = f.length();
+        long mtime = f.lastModified();
+        Cached c = parseCache.get(key);
+        if (c != null && c.size == size && c.mtime == mtime) {
+            return c.pkg;
+        }
+        HapPackage pkg = HapPackage.parse(f);
+        parseCache.put(key, new Cached(size, mtime, pkg));
+        return pkg;
     }
 
     /** 清理已删除 HAP 遗留的隔离解包目录；当前导入集合之外的 ext 子目录一律移除 */
@@ -644,16 +1093,18 @@ public class MainActivity extends Activity {
         return box;
     }
 
-    private LinearLayout row(HapPackage pkg) {
+    private LinearLayout row(HapPackage pkg, Verdict verdict, boolean isCurrent) {
         LinearLayout box = card();
-        box.addView(text(pkg.name, 15, txt, true));
+        // 预检不过的包标灰：留在列表里可见、可手动试跑，但不参与"当前版本"竞争
+        box.setAlpha(verdict.isRunnable() ? 1f : 0.62f);
+        box.addView(text(pkg.name + (isCurrent ? "  · 当前版本" : ""), 15, txt, true));
         box.addView(text(pkg.brief(), 12, sub, false));
         // 同名构建也能靠 包名/版本/构建时间/短哈希 区分
         box.addView(text(pkg.bundleName + "  ·  " + pkg.buildTimeLabel() + "  ·  " + pkg.shortSha,
                 11, sub, false));
-        Verdict verdict = pkg.computeVerdict();
         boolean canRun = verdict.isRunnable();
-        TextView verdictView = text(verdict.summary, 12, canRun ? ok : warn, false);
+        TextView verdictView = text((canRun ? "" : "预检未通过：") + verdict.summary,
+                12, canRun ? ok : warn, false);
         verdictView.setPadding(0, dp(4), 0, 0);
         box.addView(verdictView);
 

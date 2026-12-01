@@ -1,0 +1,386 @@
+package com.haprunner;
+
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import android.util.Log;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 应用自更新：检查 → 下载 → 校验 → 交给系统安装器。
+ *
+ * 设计要点（"灵活"落在三处）：
+ * 1. 清单是中立 JSON，Gitee raw、Gitee Release 附件、局域网 HTTP 都能放同一份文件；
+ * 2. 多源逐个尝试取 versionCode 最大的那份，某个源挂了不影响其他源；
+ * 3. 兼容自家清单与 Release API 标准返回两种格式，url 支持相对路径。
+ */
+public final class UpdateChecker {
+
+    private static final String LOG = "HAPRUNNER";
+    private static final String PREFS = "hap_runner";
+    private static final String KEY_CUSTOM = "update_manifest_url";
+
+    /** 内置候选清单。Gitee 优先（手机端实测可达，默认分支 main），局域网直连放最后 */
+    public static final String[] BUILTIN_SOURCES = {
+            "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/raw/main/latest.json",
+            "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/releases/download/latest/latest.json",
+            "http://192.168.137.1:8080/latest.json",
+    };
+
+    private static final Pattern CODE_IN_BODY =
+            Pattern.compile("versionCode\\s*[=:]\\s*(\\d+)", Pattern.CASE_INSENSITIVE);
+
+    public interface Progress {
+        void onProgress(int percent, long done, long total);
+
+        void onText(String text);
+    }
+
+    public interface Cancel {
+        boolean cancelled();
+    }
+
+    /** 一份可用清单 */
+    public static class Info {
+        public long code;
+        public String name = "";
+        public String url = "";
+        public long size = -1;
+        public String sha256 = "";
+        public String notes = "";
+        public String source = "";
+
+        public String describe() {
+            return (name.isEmpty() ? String.valueOf(code) : name) + " (" + code + ")";
+        }
+    }
+
+    private UpdateChecker() {
+    }
+
+    // ------------------------------------------------------------------ 源
+
+    public static List<String> sources(Context ctx) {
+        ArrayList<String> out = new ArrayList<>();
+        String custom = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_CUSTOM, "");
+        if (custom != null && !custom.trim().isEmpty()) out.add(custom.trim());
+        for (String s : BUILTIN_SOURCES) {
+            if (!out.contains(s)) out.add(s);
+        }
+        return out;
+    }
+
+    public static String getCustomSource(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CUSTOM, "");
+    }
+
+    public static void setCustomSource(Context ctx, String url) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putString(KEY_CUSTOM, url == null ? "" : url.trim()).apply();
+    }
+
+    // -------------------------------------------------------------- 检查
+
+    /** 依次尝试所有源，返回 versionCode 最大的一份；全失败返回 null */
+    public static Info fetch(Context ctx, List<String> tried) {
+        Info best = null;
+        for (String url : sources(ctx)) {
+            if (tried != null) tried.add(url);
+            try {
+                Info i = fetchOne(url);
+                if (i != null && i.code > 0 && (best == null || i.code > best.code)) best = i;
+            } catch (Exception e) {
+                Log.w(LOG, "清单源不可用 " + url + " : " + e);
+            }
+        }
+        return best;
+    }
+
+    static Info fetchOne(String url) throws Exception {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(4000);
+            c.setReadTimeout(6000);
+            c.setInstanceFollowRedirects(true);
+            c.setRequestProperty("User-Agent", "HapRunner-Update/1");
+            int code = c.getResponseCode();
+            if (code != 200) throw new IOException("HTTP " + code);
+            String body = readAll(c.getInputStream());
+            return parse(body, url);
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    /** 解析清单：自家格式优先，其次 Release API 标准返回 */
+    static Info parse(String body, String base) throws Exception {
+        String t = body == null ? "" : body.trim();
+        if (t.isEmpty()) return null;
+        if (t.startsWith("[")) {
+            JSONArray arr = new JSONArray(t);
+            if (arr.length() == 0) return null;
+            return parseObject(arr.getJSONObject(0), base);
+        }
+        if (!t.startsWith("{")) {
+            // Gitee raw 可能返回带 HTML 的错误页
+            throw new IOException("不是 JSON");
+        }
+        return parseObject(new JSONObject(t), base);
+    }
+
+    private static Info parseObject(JSONObject o, String base) throws Exception {
+        // 1) 自家清单
+        if (o.has("versionCode") || o.has("version_code")) {
+            Info i = new Info();
+            i.code = o.optLong("versionCode", o.optLong("version_code", 0));
+            i.name = o.optString("versionName", o.optString("version_name", ""));
+            i.url = abs(base, o.optString("url", ""));
+            i.size = o.optLong("size", -1);
+            i.sha256 = o.optString("sha256", "");
+            i.notes = o.optString("notes", o.optString("body", ""));
+            i.source = base;
+            if (i.code <= 0 || i.url.isEmpty()) return null;
+            return i;
+        }
+
+        // 2) Gitee / GitHub Release API 标准返回
+        if (o.has("tag_name") || o.has("assets")) {
+            Info i = new Info();
+            i.source = base;
+            i.name = o.optString("tag_name", "");
+            if (i.name.startsWith("v") || i.name.startsWith("V")) i.name = i.name.substring(1);
+            i.notes = o.optString("body", "");
+            Matcher m = CODE_IN_BODY.matcher(i.notes);
+            if (m.find()) i.code = Long.parseLong(m.group(1));
+            if (i.code <= 0) i.code = codeFromTag(i.name);
+            JSONArray assets = o.optJSONArray("assets");
+            if (assets != null) {
+                for (int k = 0; k < assets.length(); k++) {
+                    JSONObject a = assets.getJSONObject(k);
+                    String an = a.optString("name", "");
+                    if (an.toLowerCase().endsWith(".apk")) {
+                        i.url = a.optString("browser_download_url", a.optString("download_url", ""));
+                        if (i.name.isEmpty()) i.name = an;
+                        i.size = a.optLong("size", -1);
+                        break;
+                    }
+                }
+            }
+            if (i.code <= 0 || i.url.isEmpty()) return null;
+            return i;
+        }
+        return null;
+    }
+
+    /** tag 形如 1.2.0 或 1.2.0-3 时推导一个可比的整数 */
+    static long codeFromTag(String tag) {
+        if (tag == null || tag.isEmpty()) return 0;
+        String[] seg = tag.split("[.\\-_]");
+        if (seg.length < 2) return 0;
+        try {
+            if (seg.length >= 3) {
+                return Long.parseLong(seg[0]) * 10000L
+                        + Long.parseLong(seg[1]) * 100L
+                        + Long.parseLong(seg[2]);
+            }
+            return Long.parseLong(seg[0]) * 10000L + Long.parseLong(seg[1]) * 100L;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    /** 相对 URL 拼到清单所在目录 */
+    static String abs(String base, String u) {
+        if (u == null || u.isEmpty()) return "";
+        String t = u.trim();
+        if (t.startsWith("http://") || t.startsWith("https://")) return t;
+        try {
+            if (t.startsWith("/")) {
+                java.net.URI b = java.net.URI.create(base);
+                return b.getScheme() + "://" + b.getAuthority() + t;
+            }
+            int cut = base.lastIndexOf('/');
+            String dir = cut >= 0 ? base.substring(0, cut + 1) : base + "/";
+            return dir + t;
+        } catch (Exception e) {
+            return t;
+        }
+    }
+
+    // -------------------------------------------------------------- 下载
+
+    public static File download(Context ctx, Info info, Progress p, Cancel cancel) throws Exception {
+        if (info == null || info.url.isEmpty()) throw new IOException("清单里没有下载地址");
+        File dir = new File(ctx.getExternalFilesDir(null), "updates");
+        if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建目录 " + dir);
+
+        String safe = info.name == null ? "" : info.name.replaceAll("[^0-9A-Za-z._-]", "_");
+        if (safe.isEmpty()) safe = String.valueOf(info.code);
+        File part = new File(dir, "update-" + safe + ".part");
+        File out = new File(dir, "update-" + safe + ".apk");
+
+        if (out.exists() && info.size > 0 && out.length() == info.size) {
+            p.onText("已存在安装包，跳过下载");
+            return out;
+        }
+        if (out.exists() && info.size <= 0) return out;
+
+        long start = part.exists() ? part.length() : 0;
+        if (info.size > 0 && start >= info.size) start = 0;
+
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(info.url).openConnection();
+            c.setConnectTimeout(6000);
+            c.setReadTimeout(20000);
+            c.setRequestProperty("User-Agent", "HapRunner-Update/1");
+            if (start > 0) c.setRequestProperty("Range", "bytes=" + start + "-");
+            int code = c.getResponseCode();
+            if (code != 200 && code != 206) throw new IOException("HTTP " + code);
+
+            long total = info.size > 0 ? info.size : c.getContentLengthLong();
+            long done = 0;
+            boolean append = start > 0 && code == 206;
+            if (append) {
+                done = start;
+            } else {
+                start = 0;
+            }
+            if (total > 0 && done >= total) {
+                // 本地已下满，直接校验
+            } else {
+                p.onText(append ? "断点续传，从 " + (start / 1024) + " KB 继续" : "开始下载 " + info.url);
+                try (InputStream in = c.getInputStream();
+                     OutputStream os = new FileOutputStream(part, append)) {
+                    byte[] buf = new byte[8192];
+                    int n;
+                    int lastPct = -1;
+                    while ((n = in.read(buf)) > 0) {
+                        if (cancel != null && cancel.cancelled()) {
+                            c.disconnect();
+                            throw new IOException("已取消");
+                        }
+                        os.write(buf, 0, n);
+                        done += n;
+                        int pct = total > 0 ? (int) (done * 100 / total) : -1;
+                        if (pct != lastPct) {
+                            lastPct = pct;
+                            p.onProgress(pct, done, total);
+                        }
+                    }
+                }
+            }
+        } finally {
+            if (c != null) c.disconnect();
+        }
+
+        long len = part.length();
+        if (info.size > 0 && len != info.size) {
+            throw new IOException("下载不完整 " + len + " / " + info.size);
+        }
+        if (!info.sha256.isEmpty()) {
+            p.onText("校验 SHA-256 …");
+            String got = sha256(part);
+            if (!got.equalsIgnoreCase(info.sha256.trim())) {
+                part.delete();
+                throw new IOException("校验失败，已删除残包");
+            }
+        }
+        if (out.exists() && !out.delete()) throw new IOException("无法覆盖旧安装包");
+        if (!part.renameTo(out)) throw new IOException("改名失败");
+        p.onProgress(100, out.length(), out.length());
+        return out;
+    }
+
+    static String sha256(File f) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = in.read(b)) > 0) md.update(b, 0, n);
+        }
+        StringBuilder sb = new StringBuilder(64);
+        for (byte x : md.digest()) sb.append(String.format("%02x", x));
+        return sb.toString();
+    }
+
+    // ------------------------------------------------------------ 安装
+
+    public static boolean canInstall(Context ctx) {
+        if (ctx == null) return false;
+        if (Build.VERSION.SDK_INT < 26) return true;
+        return ctx.getPackageManager().canRequestPackageInstalls();
+    }
+
+    public static void openUnknownSourceSetting(Context ctx) {
+        try {
+            Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
+                    .setData(Uri.parse("package:" + ctx.getPackageName()))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+        } catch (Exception e) {
+            Log.w(LOG, "跳未知来源设置失败: " + e);
+        }
+    }
+
+    /** 拉起系统安装器；返回 false 表示缺「安装未知应用」授权，已跳设置页 */
+    public static boolean install(Context ctx, File apk) {
+        if (!canInstall(ctx)) {
+            openUnknownSourceSetting(ctx);
+            return false;
+        }
+        Intent i = new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(ApkProvider.uriFor(apk), "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        ctx.startActivity(i);
+        return true;
+    }
+
+    // ------------------------------------------------------------ 本机
+
+    public static long localCode(Context ctx) {
+        try {
+            return ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionCode;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    public static String localName(Context ctx) {
+        try {
+            return ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "?";
+        }
+    }
+
+    private static String readAll(InputStream in) throws IOException {
+        try (InputStream s = in) {
+            byte[] buf = new byte[4096];
+            StringBuilder sb = new StringBuilder();
+            int n;
+            while ((n = s.read(buf)) > 0) sb.append(new String(buf, 0, n, "UTF-8"));
+            return sb.toString();
+        }
+    }
+}

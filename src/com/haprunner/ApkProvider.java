@@ -1,0 +1,76 @@
+package com.haprunner;
+
+import android.content.ContentProvider;
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.ParcelFileDescriptor;
+
+import java.io.File;
+import java.io.FileNotFoundException;
+
+/**
+ * 极简只读内容提供者。
+ *
+ * 用途：给系统安装器一个 content:// 入口，避免 Android 7+ 的 FileUriExposedException；
+ * 不引入 androidx（本项目纯 aapt2 + javac + d8 构建，没有 support 库）。
+ * 只暴露本应用 getExternalFilesDir 下的文件，越界路径一律拒绝。
+ */
+public class ApkProvider extends ContentProvider {
+
+    public static final String AUTHORITY = "com.haprunner.apkprovider";
+
+    public static Uri uriFor(File apk) {
+        return Uri.parse("content://" + AUTHORITY + "/" + Uri.encode(apk.getAbsolutePath()));
+    }
+
+    @Override
+    public boolean onCreate() {
+        return true;
+    }
+
+    @Override
+    public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+        return ParcelFileDescriptor.open(resolve(uri), ParcelFileDescriptor.MODE_READ_ONLY);
+    }
+
+    private File resolve(Uri uri) throws FileNotFoundException {
+        String encoded = uri.getEncodedPath();
+        if (encoded == null || encoded.isEmpty()) throw new FileNotFoundException("empty path");
+        if (encoded.startsWith("/")) encoded = encoded.substring(1);
+        File f = new File(Uri.decode(encoded));
+        if (!f.isAbsolute() || !f.exists()) throw new FileNotFoundException("not found: " + f.getAbsolutePath());
+        File root = getContext().getExternalFilesDir(null);
+        if (root == null) throw new FileNotFoundException("no external files dir");
+        String rootPath = root.getAbsolutePath();
+        if (!f.getAbsolutePath().startsWith(rootPath + File.separator)) {
+            throw new FileNotFoundException("outside sandbox: " + f.getAbsolutePath());
+        }
+        return f;
+    }
+
+    @Override
+    public String getType(Uri uri) {
+        return "application/vnd.android.package-archive";
+    }
+
+    @Override
+    public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
+        return null;
+    }
+
+    @Override
+    public Uri insert(Uri uri, ContentValues values) {
+        return null;
+    }
+
+    @Override
+    public int delete(Uri uri, String selection, String[] selectionArgs) {
+        return 0;
+    }
+
+    @Override
+    public int update(Uri uri, ContentValues values, String selection, String[] selectionArgs) {
+        return 0;
+    }
+}
