@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "versionCode": 6,
-  "versionName": "1.2.3",
-  "url": "https://github.com/180lisilence/hap-runner-HarmonyOS/releases/download/v1.2.3/HapRunner-1.2.3-arkui-x-min.apk",
+  "versionCode": 8,
+  "versionName": "1.2.5",
+  "url": "https://github.com/180lisilence/hap-runner-HarmonyOS/releases/download/v1.2.5/HapRunner-1.2.5-arkui-x-min.apk",
   "size": 79703825,
-  "sha256": "8dcb0c77ea1cdc6082e21551e7c6a1e75175de3c618378144106c85122ac08a3",
-  "notes": "1.2.3：主界面新增应用市场（扫描收件箱，列出全部自研应用的版本与更新，支持单条/全部更新），优先读 registry.json 总索引",
-  "publishedAt": "2026-12-01T15:30:00+08:00"
+  "sha256": "f8b62c0aad7f503bce438463d995bcb65ac5ce45ffe6ed68939df3158ccc770f",
+  "notes": "1.2.5：修正自更新源为 8083 根路径 /latest.json 并置首；检查更新禁用缓存，避免拿到旧清单",
+  "publishedAt": "2026-12-01T16:20:00+08:00"
 }

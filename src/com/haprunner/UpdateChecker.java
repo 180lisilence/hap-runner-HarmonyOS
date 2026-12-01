@@ -38,11 +38,15 @@ public final class UpdateChecker {
     private static final String PREFS = "hap_runner";
     private static final String KEY_CUSTOM = "update_manifest_url";
 
-    /** 内置候选清单：GitHub 优先，Gitee 次之，自建服务器 8083（支持 Range）做保底，局域网最后 */
+    /**
+     * 内置候选清单：自建服务器 8083 优先（国内直连稳定、支持 Range），
+     * GitHub raw 次之，Gitee 再次，局域网最后。
+     * 8083 站点 root 就是 haprunner-update/，所以清单和包都在根路径下。
+     */
     public static final String[] BUILTIN_SOURCES = {
+            "http://206.187.214.190:8083/latest.json",
             "https://raw.githubusercontent.com/180lisilence/hap-runner-HarmonyOS/main/latest.json",
             "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/raw/main/latest-gitee.json",
-            "http://206.187.214.190:8083/latest.json",
             "http://192.168.137.1:8080/latest.json",
     };
 
@@ -137,7 +141,10 @@ public final class UpdateChecker {
             c.setConnectTimeout(4000);
             c.setReadTimeout(6000);
             c.setInstanceFollowRedirects(true);
+            c.setUseCaches(false);
             c.setRequestProperty("User-Agent", "HapRunner-Update/1");
+            c.setRequestProperty("Cache-Control", "no-cache");
+            c.setRequestProperty("Pragma", "no-cache");
             int code = c.getResponseCode();
             if (code != 200) throw new IOException("HTTP " + code);
             String body = readAll(c.getInputStream());
