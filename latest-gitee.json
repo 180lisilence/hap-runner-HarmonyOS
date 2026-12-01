@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "versionCode": 4,
-  "versionName": "1.2.1",
-  "url": "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/releases/download/v1.2.1/HapRunner-1.2.1-arkui-x-min.apk",
+  "versionCode": 5,
+  "versionName": "1.2.2",
+  "url": "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/releases/download/v1.2.2/HapRunner-1.2.2-arkui-x-min.apk",
   "size": 79695633,
-  "sha256": "b2bda457ddd27d1f84b0d1648fd6a223b1d2a20c5d17480057682afb39d9d819",
-  "notes": "1.2.1 精简版：剔除非播放模块，体积 79.7MB；GitHub/Gitee/8083 三源回退，源不通自动换源",
-  "publishedAt": "2026-12-01T11:25:00+08:00"
+  "sha256": "d91ca25c603e640d1cd56024f4308c16e3f18e18549d4dcb44143489aebcb0a2",
+  "notes": "1.2.2：关于页新增官网入口（走系统浏览器）；版本号改为随 Manifest 动态读取",
+  "publishedAt": "2026-12-01T14:05:00+08:00"
 }

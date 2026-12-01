@@ -734,6 +734,7 @@ public class MainActivity extends Activity {
                 + "；下载源：" + (RuntimeManager.getRepoBase().isEmpty() ? "未配置（可在设置中填写）" : RuntimeManager.getRepoBase())
                 + "。运行时按 HAP 编译版本按需下载，同版本复用缓存。\n\n";
         String about = "出品工作室：云客工作室（个人学习项目，非商业发布）\n\n"
+                + "官网：http://206.187.214.190:8083/site/\n\n"
                 + rt
                 + "来源仓库：https://github.com/180lisilence/hap-runner-HarmonyOS\n\n"
                 + "应用类型：Android 侧通用 HarmonyOS（.hap）运行器 / 宿主，负责选择、扫描、解析、解包，"
@@ -741,12 +742,52 @@ public class MainActivity extends Activity {
                 + "关联项目：heimayun-music-self（示例 HarmonyOS 音乐应用）；blackmusic（本地内置客户端）；"
                 + "housemusic（配套数据版本仓）。\n\n"
                 + "构建方：本机命令行工具链 Android SDK 35 / JDK 21 / aapt2 / d8 / apksigner；"
-                + "宿主包名 com.haprunner，版本 1.1.0（versionCode 2），单 arm64-v8a。\n\n"
+                + "宿主包名 com.haprunner，版本 " + selfVersionName() + "（versionCode " + selfVersionCode() + "），单 arm64-v8a。\n\n"
                 + "开源借鉴：ArkUI-X 跨平台框架与 OpenHarmony 系统组件（开放原子开源项目，Apache-2.0 协议）、"
                 + "方舟 Panda 字节码虚拟机及官方示例工程；选择 / 扫描 / 解析 / 解包 / 隔离 / 判定等壳层代码为本项目自研。\n\n"
                 + "说明：本项目为个人学习用途，与 HarmonyOS / OpenHarmony 官方无关；运行时与引擎版权归原项目所有。";
-        new AlertDialog.Builder(this).setTitle("关于").setMessage(about)
-                .setPositiveButton("关闭", null).show();
+
+        new AlertDialog.Builder(this)
+                .setTitle("关于")
+                .setMessage(about)
+                .setNegativeButton("访问官网", (d, w) -> openOfficialSite())
+                .setPositiveButton("关闭", null)
+                .show();
+    }
+
+    /** 官网地址：自建 8083 站点，与更新收件箱同一台服务器 */
+    static final String SITE_URL = "http://206.187.214.190:8083/site/";
+
+    private String selfVersionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "未知";
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private int selfVersionCode() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** 用系统浏览器打开官网；没有浏览器时把地址直接显示出来，避免点了没反应 */
+    private void openOfficialSite() {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(SITE_URL));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            new AlertDialog.Builder(this)
+                    .setTitle("未找到浏览器")
+                    .setMessage(SITE_URL)
+                    .setPositiveButton("知道了", null)
+                    .show();
+        }
     }
 
     /** 后台下载所选 HAP 所需版本的运行时；成功后刷新列表并自动重试拉起 */
