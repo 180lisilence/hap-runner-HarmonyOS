@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "versionCode": 15,
-  "versionName": "1.2.12",
-  "url": "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/releases/download/v1.2.12/HapRunner-1.2.12-arkui-x-min.apk",
+  "versionCode": 16,
+  "versionName": "1.2.13",
+  "url": "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/releases/download/v1.2.13/HapRunner-1.2.13-arkui-x-min.apk",
   "size": 79884623,
-  "sha256": "da49c883d5d8d8fb4f332ded21fcda863f47862ffea5214b1b6bbf5c604d373d",
-  "notes": "布局修正：卡片应用名与包名单行显示、超长省略号，卡片统一最小高度消除高低不齐；标题栏图标补无障碍描述与长按提示，首启增加一次性图标说明条。",
-  "publishedAt": "2026-12-01T20:00:00+08:00"
+  "sha256": "cdcccc893e640ff0572b3cbd29ec681b79a56e355702fc21b9e05f0a82b7b4f2",
+  "notes": "真机验证版：标题栏四个图标改自绘单色（去掉彩色 emoji），首次启动说明条改为纯文字；点应用卡片直接运行，详情与包管理走右侧三点或长按；应用详情弹窗改为可滚动、可选中复制；未授权存储权限时状态行明确提示只能运行已导入的包。已在 HONOR NTN-AN20 / Android 12 实测：启动、扫描、运行 hap、运行状态行、停止、日志导出（含 logcat）均通过。",
+  "publishedAt": "2026-12-01T23:40:00+08:00"
 }

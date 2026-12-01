@@ -6,7 +6,11 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Process;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -146,15 +150,15 @@ public class MainActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = text("我的应用", 24, txt, true);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        header.addView(iconBtn(isDarkTheme() ? "☀" : "☾", "明暗模式", () -> toggleTheme()));
-        header.addView(iconBtn("🌐", "打开官网", () -> openOfficialSite()));
-        header.addView(iconBtn("🔍", "搜索应用", () -> toggleSearch()));
-        header.addView(iconBtn("⋮", "更多", () -> showMoreMenu()));
+        header.addView(iconBtn(isDarkTheme() ? ICON_SUN : ICON_MOON, "明暗模式", () -> toggleTheme()));
+        header.addView(iconBtn(ICON_WEB, "打开官网", () -> openOfficialSite()));
+        header.addView(iconBtn(ICON_SEARCH, "搜索应用", () -> toggleSearch()));
+        header.addView(iconBtn(ICON_MORE, "更多", () -> showMoreMenu()));
         root.addView(header);
 
         // 首次启动的图标说明条，看懂后点一下就不再出现
         if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("seen_hint", false)) {
-            TextView hint = text("☀/☾ 明暗 · 🌐 官网 · 🔍 搜索 · ⋮ 更多（长按图标也会提示）", 11, sub, false);
+            TextView hint = text("右上四个图标依次是：明暗模式、官网、搜索、更多（长按图标可查看名称）", 11, sub, false);
             GradientDrawable hg = new GradientDrawable();
             hg.setColor(Color.parseColor(pillBg));
             hg.setCornerRadius(dp(10));
@@ -497,28 +501,97 @@ public class MainActivity extends Activity {
     };
 
     private String runtimeLine() {
-        return RuntimeProbe.isReady()
-                ? "运行环境：已就绪，可以打开应用"
-                : "运行环境：未就绪，只能查看和解包";
+        if (!RuntimeProbe.isReady()) {
+            return "运行环境：未就绪，只能查看和解包";
+        }
+        // 真机验证：未授权存储权限时仍能运行已导入的包，但扫不到整机文件，需明确告知
+        boolean canRead = checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if (!canRead) {
+            return "环境已就绪；未授权存储权限，只能运行已导入的包，⋮ → 存储权限 可开启整机扫描";
+        }
+        return "运行环境：已就绪，可以打开应用";
     }
 
     // ------------------------------------------------------------- 首页顶部 / 分类 / 菜单
 
-    /** 标题栏图标按钮：带无障碍描述与长按提示，避免只有图标看不懂 */
-    private TextView iconBtn(String glyph, String label, Runnable action) {
-        TextView t = text(glyph, 17, txt, false);
-        t.setGravity(Gravity.CENTER);
-        t.setMinWidth(dp(38));
-        t.setMinHeight(dp(38));
-        t.setContentDescription(label);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            t.setTooltipText(label);
+    private static final int ICON_SUN = 0, ICON_MOON = 1, ICON_WEB = 2, ICON_SEARCH = 3, ICON_MORE = 4;
+
+    /** 自绘单色图标：不用 emoji，避免彩色字形和整体配色打架 */
+    private class GlyphView extends View {
+        private final int kind;
+        private final int color;
+
+        GlyphView(int kind, int color) {
+            super(MainActivity.this);
+            this.kind = kind;
+            this.color = color;
         }
-        t.setOnClickListener(v -> action.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.leftMargin = dp(4);
-        t.setLayoutParams(lp);
-        return t;
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            float cx = w / 2f, cy = h / 2f;
+            float r = Math.min(w, h) / 2f - dp(8);
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setColor(color);
+            p.setStrokeWidth(dp(1.7f));
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            switch (kind) {
+                case ICON_SUN:
+                    c.drawCircle(cx, cy, r * 0.48f, p);
+                    for (int i = 0; i < 8; i++) {
+                        double a = Math.PI / 4 * i;
+                        float sx = (float) (cx + Math.cos(a) * r * 0.70f);
+                        float sy = (float) (cy + Math.sin(a) * r * 0.70f);
+                        float ex = (float) (cx + Math.cos(a) * r * 0.98f);
+                        float ey = (float) (cy + Math.sin(a) * r * 0.98f);
+                        c.drawLine(sx, sy, ex, ey, p);
+                    }
+                    break;
+                case ICON_MOON: {
+                    Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    fill.setColor(color);
+                    c.drawCircle(cx, cy, r * 0.82f, fill);
+                    fill.setColor(Color.parseColor(bg));
+                    c.drawCircle(cx + r * 0.45f, cy - r * 0.30f, r * 0.72f, fill);
+                    break;
+                }
+                case ICON_WEB:
+                    c.drawCircle(cx, cy, r * 0.85f, p);
+                    c.drawOval(new RectF(cx - r * 0.38f, cy - r * 0.85f, cx + r * 0.38f, cy + r * 0.85f), p);
+                    c.drawLine(cx - r * 0.85f, cy, cx + r * 0.85f, cy, p);
+                    break;
+                case ICON_SEARCH:
+                    c.drawCircle(cx - r * 0.12f, cy - r * 0.12f, r * 0.56f, p);
+                    c.drawLine(cx + r * 0.28f, cy + r * 0.28f, cx + r * 0.82f, cy + r * 0.82f, p);
+                    break;
+                default: {
+                    Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    fill.setColor(color);
+                    float dot = dp(1.9f);
+                    c.drawCircle(cx, cy - r * 0.52f, dot, fill);
+                    c.drawCircle(cx, cy, dot, fill);
+                    c.drawCircle(cx, cy + r * 0.52f, dot, fill);
+                    break;
+                }
+            }
+        }
+    }
+
+    /** 标题栏图标按钮：自绘单色 + 无障碍描述 + 长按提示 */
+    private View iconBtn(int kind, String label, Runnable action) {
+        GlyphView v = new GlyphView(kind, Color.parseColor(txt));
+        v.setContentDescription(label);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            v.setTooltipText(label);
+        }
+        v.setOnClickListener(x -> action.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        lp.leftMargin = dp(2);
+        v.setLayoutParams(lp);
+        return v;
     }
 
     /** 统一单行 + 结尾省略，避免长文件名把卡片撑成不同高度 */
@@ -1833,7 +1906,8 @@ public class MainActivity extends Activity {
         more.setOnClickListener(v -> pkgMenu(pkg));
         box.addView(more);
 
-        box.setOnClickListener(v -> showDetail(pkg));
+        // 点卡片＝直接运行（启动器语义），详情与包管理走右侧 ⋮ 或长按
+        box.setOnClickListener(v -> tryRun(pkg));
         box.setOnLongClickListener(v -> {
             pkgMenu(pkg);
             return true;
@@ -1979,7 +2053,12 @@ public class MainActivity extends Activity {
         sb.append("SHA256：").append(pkg.sha.isEmpty() ? "-" : pkg.sha.substring(0, 24) + "…").append('\n');
         sb.append("解包目录：").append(store.dir().getParentFile().getAbsolutePath())
                 .append("/").append(pkg.relPath());
-        new AlertDialog.Builder(this).setTitle("应用详情").setMessage(sb.toString())
+        TextView body = text(sb.toString(), 13, txt, false);
+        body.setTextIsSelectable(true);
+        ScrollView sv = new ScrollView(this);
+        sv.setPadding(dp(20), dp(8), dp(20), dp(8));
+        sv.addView(body, new ViewGroup.LayoutParams(-1, -2));
+        new AlertDialog.Builder(this).setTitle("应用详情").setView(sv)
                 .setPositiveButton("关闭", null)
                 .setNeutralButton("复制信息", (d, w) -> {
                     android.content.ClipboardManager cm =
