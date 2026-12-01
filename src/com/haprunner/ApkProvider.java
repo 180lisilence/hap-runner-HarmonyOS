@@ -51,6 +51,14 @@ public class ApkProvider extends ContentProvider {
 
     @Override
     public String getType(Uri uri) {
+        String p = uri.getLastPathSegment();
+        if (p == null) {
+            return "application/octet-stream";
+        }
+        p = p.toLowerCase();
+        if (p.endsWith(".txt") || p.endsWith(".log")) return "text/plain";
+        if (p.endsWith(".zip")) return "application/zip";
+        if (p.endsWith(".json")) return "application/json";
         return "application/vnd.android.package-archive";
     }
 

@@ -82,6 +82,14 @@ public class MainActivity extends Activity {
     /** 分类筛选：all / ok / bad */
     private String category = "all";
 
+    /** 排序方式：version / name / time / size */
+    private String sortMode = "version";
+
+    /** 当前在 :host 进程里跑的应用（用于卡片"运行中"标记） */
+    private String runningName = "";
+    private String runningBundle = "";
+    private long runningAt = 0L;
+
     private LinearLayout chipsBox;
     private EditText searchBox;
 
@@ -216,8 +224,11 @@ public class MainActivity extends Activity {
         shell.addView(create, flp);
 
         setContentView(shell);
+        sortMode = getSharedPreferences(PREFS, MODE_PRIVATE).getString("sort_mode", "version");
+        installCrashLogger();
         startHapsWatcher();
         refresh();
+        ui.postDelayed(statusTicker, 1200);
         handleViewIntent(getIntent());
 
         if (HapScanner.canScanAll(this)) {
@@ -455,8 +466,18 @@ public class MainActivity extends Activity {
             ui.removeCallbacks(pendingRefresh);
             pendingRefresh = null;
         }
+        ui.removeCallbacks(statusTicker);
         super.onDestroy();
     }
+
+    /** 每 3 秒刷新一次"运行中"状态 */
+    private final Runnable statusTicker = new Runnable() {
+        @Override
+        public void run() {
+            refreshRunningLine();
+            ui.postDelayed(this, 3000);
+        }
+    };
 
     private String runtimeLine() {
         return RuntimeProbe.isReady()
@@ -533,23 +554,48 @@ public class MainActivity extends Activity {
     }
 
     private void showMoreMenu() {
-        String[] items = {"设备与环境", "扫描本机", "深度扫描", "选择文件夹", "存储权限",
-                "存储与缓存", "检查更新", "设置", "关于本运行器"};
+        String[] items = {"设备与环境", "排序方式", "扫描本机", "深度扫描", "选择文件夹", "存储权限",
+                "存储与缓存", "导出运行日志", "停止运行", "检查更新", "设置", "关于本运行器"};
         new AlertDialog.Builder(this)
                 .setTitle("更多")
                 .setItems(items, (d, i) -> {
                     switch (i) {
                         case 0: showDeviceDialog(); break;
-                        case 1: startScan(); break;
-                        case 2: startScan(true); break;
-                        case 3: openTreePicker(); break;
-                        case 4: requestAllFilesAccess(); break;
-                        case 5: showStorageDialog(); break;
-                        case 6: showUpdateDialog(); break;
-                        case 7: showSettings(); break;
+                        case 1: showSortMenu(); break;
+                        case 2: startScan(); break;
+                        case 3: startScan(true); break;
+                        case 4: openTreePicker(); break;
+                        case 5: requestAllFilesAccess(); break;
+                        case 6: showStorageDialog(); break;
+                        case 7: exportLogs(); break;
+                        case 8: stopRunning(); break;
+                        case 9: showUpdateDialog(); break;
+                        case 10: showSettings(); break;
                         default: showAbout(); break;
                     }
                 })
+                .show();
+    }
+
+    private void showSortMenu() {
+        final String[] keys = {"version", "name", "time", "size"};
+        String[] labels = {"按版本（新→旧）", "按名称（A→Z）", "按时间（新→旧）", "按体积（大→小）"};
+        int checked = 0;
+        for (int i = 0; i < keys.length; i++) {
+            if (keys[i].equals(sortMode)) {
+                checked = i;
+            }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("排序方式")
+                .setSingleChoiceItems(labels, checked, (d, which) -> {
+                    sortMode = keys[which];
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                            .putString("sort_mode", sortMode).apply();
+                    d.dismiss();
+                    refresh();
+                })
+                .setNegativeButton("取消", null)
                 .show();
     }
 
@@ -588,6 +634,213 @@ public class MainActivity extends Activity {
                         .show();
             });
         }, "storage-dialog").start();
+    }
+
+    // ------------------------------------------------------------- 运行状态 / 日志导出
+
+    /** :host 进程是否存在（存在即代表有 HAP 在前台容器里运行） */
+    private ActivityManager.RunningAppProcessInfo hostProc() {
+        String hostName = getPackageName() + ":host";
+        ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+        if (am == null) {
+            return null;
+        }
+        java.util.List<ActivityManager.RunningAppProcessInfo> procs = am.getRunningAppProcesses();
+        if (procs == null) {
+            return null;
+        }
+        for (ActivityManager.RunningAppProcessInfo p : procs) {
+            if (hostName.equals(p.processName)) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    private long hostPssKb(int pid) {
+        try {
+            ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) {
+                return 0L;
+            }
+            android.os.Debug.MemoryInfo[] infos = am.getProcessMemoryInfo(new int[]{pid});
+            if (infos != null && infos.length > 0) {
+                return infos[0].getTotalPss();
+            }
+        } catch (Throwable ignored) {
+        }
+        return 0L;
+    }
+
+    /** 每 3 秒刷新顶部运行状态；进程消失时清掉标记并重绘列表 */
+    private void refreshRunningLine() {
+        if (statusView == null || isFinishing()) {
+            return;
+        }
+        ActivityManager.RunningAppProcessInfo p = hostProc();
+        boolean runningNow = p != null;
+        if (runningNow) {
+            long pss = hostPssKb(p.pid);
+            StringBuilder sb = new StringBuilder("运行中：");
+            sb.append(runningName.isEmpty() ? "HAP 应用" : runningName);
+            if (runningAt > 0) {
+                long sec = (System.currentTimeMillis() - runningAt) / 1000;
+                sb.append(" · 已运行 ").append(sec < 60 ? (sec + " 秒") : (sec / 60 + " 分钟"));
+            }
+            if (pss > 0) {
+                sb.append(" · 内存 ").append(pss / 1024).append(" MB");
+            }
+            statusView.setText(sb.toString());
+            statusView.setTextColor(Color.parseColor(ok));
+        } else {
+            if (!runningName.isEmpty() || runningAt > 0) {
+                runningName = "";
+                runningBundle = "";
+                runningAt = 0L;
+                refresh();
+            }
+            statusView.setText(runtimeLine());
+            statusView.setTextColor(Color.parseColor(RuntimeProbe.isReady() ? ok : warn));
+        }
+    }
+
+    private void stopRunning() {
+        killHostProcess();
+        runningName = "";
+        runningBundle = "";
+        runningAt = 0L;
+        Toast.makeText(this, "已停止运行", Toast.LENGTH_SHORT).show();
+        refreshRunningLine();
+        refresh();
+    }
+
+    /** 全局崩溃捕获：写进 files/logs，供导出日志时一并带走 */
+    private void installCrashLogger() {
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            try {
+                File dir = new File(getFilesDir(), "logs");
+                if (!dir.exists()) {
+                    dir.mkdirs();
+                }
+                String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
+                        .format(new java.util.Date());
+                File f = new File(dir, "crash-" + stamp + ".txt");
+                java.io.PrintWriter w = new java.io.PrintWriter(new java.io.FileWriter(f, true), true);
+                w.println("time=" + stamp);
+                w.println("thread=" + t.getName());
+                w.println("running=" + runningBundle + " / " + runningName);
+                e.printStackTrace(w);
+                w.close();
+            } catch (Throwable ignored) {
+            }
+            if (prev != null) {
+                prev.uncaughtException(t, e);
+            } else {
+                android.os.Process.killProcess(android.os.Process.myPid());
+                System.exit(10);
+            }
+        });
+    }
+
+    /** 导出运行日志：设备信息 + 崩栈 + 应用列表 + logcat 片段，生成 txt 后分享 */
+    private void exportLogs() {
+        Toast.makeText(this, "正在收集日志…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            StringBuilder sb = new StringBuilder();
+            String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
+                    .format(new java.util.Date());
+            sb.append("=== HAP 运行器日志 ").append(stamp).append(" ===\n");
+            sb.append("版本：").append(selfVersionName()).append(" (").append(selfVersionCode()).append(")\n");
+            sb.append("设备：").append(android.os.Build.MANUFACTURER).append(' ')
+              .append(android.os.Build.MODEL).append(" / Android ")
+              .append(android.os.Build.VERSION.RELEASE).append(" (API ").append(android.os.Build.VERSION.SDK_INT).append(")\n");
+            sb.append("运行时：").append(RuntimeProbe.isReady() ? "就绪" : "未就绪")
+              .append(" / v").append(RuntimeManager.BUNDLED_VERSION).append('\n');
+            sb.append("当前运行：").append(runningBundle.isEmpty() ? "无" : runningBundle + " · " + runningName).append('\n');
+            ActivityManager.RunningAppProcessInfo p = hostProc();
+            if (p != null) {
+                sb.append(":host pid=").append(p.pid).append(" pss=").append(hostPssKb(p.pid)).append(" KB\n");
+            }
+            sb.append("\n=== 抽屉应用 ===\n");
+            for (File f : store.list()) {
+                if (f.getName().toLowerCase().endsWith(".tmp")) {
+                    continue;
+                }
+                sb.append("- ").append(f.getName()).append("  ").append(f.length() / 1024).append(" KB\n");
+            }
+            sb.append("\n=== 最近崩溃 ===\n");
+            File logDir = new File(getFilesDir(), "logs");
+            File[] crashes = logDir.listFiles((d, n) -> n.endsWith(".txt"));
+            if (crashes != null && crashes.length > 0) {
+                java.util.Arrays.sort(crashes, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+                for (int i = 0; i < Math.min(3, crashes.length); i++) {
+                    sb.append("--- ").append(crashes[i].getName()).append(" ---\n");
+                    sb.append(readSmall(crashes[i], 32 * 1024)).append('\n');
+                }
+            } else {
+                sb.append("（无）\n");
+            }
+            sb.append("\n=== logcat（最近 300 行，可能受系统权限限制） ===\n");
+            sb.append(execLogcat());
+            try {
+                File outDir = new File(getExternalFilesDir(null), "logs");
+                if (!outDir.exists()) {
+                    outDir.mkdirs();
+                }
+                File out = new File(outDir, "haprunner-log-" + stamp + ".txt");
+                java.io.FileWriter fw = new java.io.FileWriter(out);
+                fw.write(sb.toString());
+                fw.close();
+                ui.post(() -> shareFile(out));
+            } catch (Throwable e) {
+                ui.post(() -> Toast.makeText(this, "导出失败：" + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }, "log-export").start();
+    }
+
+    private String readSmall(File f, int limit) {
+        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+            byte[] buf = new byte[Math.min(limit, (int) Math.min(f.length(), Integer.MAX_VALUE))];
+            int n = in.read(buf);
+            return new String(buf, 0, Math.max(n, 0), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Throwable t) {
+            return "(读取失败：" + t.getMessage() + ")";
+        }
+    }
+
+    private String execLogcat() {
+        try {
+            java.lang.Process p = Runtime.getRuntime().exec(new String[]{"logcat", "-d", "-t", "300", "-v", "time"});
+            java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(p.getInputStream()));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            int count = 0;
+            while ((line = r.readLine()) != null && count < 300) {
+                sb.append(line).append('\n');
+                count++;
+            }
+            r.close();
+            return sb.length() == 0 ? "（logcat 无输出，通常因为 Android 10+ 不允许普通应用读取全量日志）\n" : sb.toString();
+        } catch (Throwable t) {
+            return "（logcat 不可用：" + t.getMessage() + "）\n";
+        }
+    }
+
+    private void shareFile(File f) {
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_STREAM, ApkProvider.uriFor(f));
+            send.putExtra(Intent.EXTRA_SUBJECT, "HAP 运行器日志");
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(send, "导出运行日志"));
+        } catch (Throwable t) {
+            new AlertDialog.Builder(this).setTitle("日志已生成")
+                    .setMessage(f.getAbsolutePath())
+                    .setPositiveButton("知道了", null).show();
+        }
     }
 
     // ------------------------------------------------------------- 设置 / 主题 / 关于
@@ -1247,9 +1500,13 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    /** 本次渲染时 :host 进程是否存活，用于卡片"运行中"标记 */
+    private boolean hostAlive = false;
+
     private void renderList(List<HapPackage> list, HapPackage best) {
         listBox.removeAllViews();
         currentPkg = best;
+        hostAlive = hostProc() != null;
         List<HapPackage> others = new ArrayList<>();
         for (HapPackage p : list) {
             if (best != null && p.file != null && best.file != null
@@ -1261,6 +1518,17 @@ public class MainActivity extends Activity {
         others.sort(new java.util.Comparator<HapPackage>() {
             @Override
             public int compare(HapPackage a, HapPackage b) {
+                if ("name".equals(sortMode)) {
+                    String na = a.name == null ? "" : a.name.toLowerCase();
+                    String nb = b.name == null ? "" : b.name.toLowerCase();
+                    return na.compareTo(nb);
+                }
+                if ("size".equals(sortMode)) {
+                    return Long.compare(b.size, a.size);
+                }
+                if ("time".equals(sortMode)) {
+                    return Long.compare(b.file.lastModified(), a.file.lastModified());
+                }
                 int c = Integer.compare(b.versionCode, a.versionCode);
                 if (c != 0) {
                     return c;
@@ -1524,6 +1792,12 @@ public class MainActivity extends Activity {
             clp.leftMargin = dp(6);
             tags.addView(cur, clp);
         }
+        if (hostAlive && !runningBundle.isEmpty() && runningBundle.equals(pkg.bundleName)) {
+            TextView live = pill("运行中", ok);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-2, -2);
+            llp.leftMargin = dp(6);
+            tags.addView(live, llp);
+        }
         mid.addView(tags);
         box.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
 
@@ -1606,6 +1880,11 @@ public class MainActivity extends Activity {
             // HapHostActivity 跑在独立进程 :host，引擎每次都在新进程里初始化，
             // 因此这里同步完 entry 后直接前台拉起即可加载到刚同步的模块树。
             startActivity(i);
+            runningName = pkg.name;
+            runningBundle = pkg.bundleName;
+            runningAt = System.currentTimeMillis();
+            ui.postDelayed(this::refreshRunningLine, 800);
+            ui.postDelayed(this::refresh, 900);
         } catch (SecurityReject sr) {
             Log.w(LOG, "security reject: " + sr.reason);
             Verdict sv = Verdict.byCode(Verdict.SECURITY_REJECTED, sr.reason);
