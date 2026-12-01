@@ -3,12 +3,27 @@
 #   .\build.ps1 -ArkuiXSdk "E:\tool\DevEco StudioArk\26.0.0\arkui-x" -Install -Launch
 #                                               带 ArkUI-X 运行时构建（可真正渲染 ArkTS 页面）
 #   .\build.ps1 -Probe                           探测运行时
+#   .\build.ps1 -ArkuiXSdk "..." -Minimal         精简包：剔除与音乐播放无关的系统模块
 param(
   [switch]$Install,
   [switch]$Launch,
   [switch]$Probe,
+  [switch]$Minimal,
   [string]$ArkuiXSdk = "",
   [string]$MusicProject = ""
+)
+
+$minimal = $Minimal.IsPresent
+# 精简包剔除名单：这些 napi 模块音乐播放器不会用到，删掉能让 APK 小一截；
+# 引擎按需 dlopen，HAP 没调用就不会被加载。任何一项被调用就会崩，故必须先真机验证再发布。
+$droppedSo = @(
+  'libdata_distributedkvstore.so', 'libdata_relationalstore.so', 'libdata_unifieddatachannel.so',
+  'libdata_uniformtypedescriptor.so', 'libdata_datasharepredicates.so',
+  'libfile_photoaccesshelper.so', 'libfile_picker.so',
+  'libbluetooth_common.so', 'libbluetooth_ble.so', 'libbluetooth_connection.so',
+  'libbluetooth_a2dp.so', 'libbluetooth_access.so', 'libbluetooth_baseprofile.so',
+  'libgeolocationmanager.so',
+  'libweb_webview.so'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -100,11 +115,15 @@ if ($ArkuiXSdk -ne '') {
     ForEach-Object { Copy-Item $_.FullName (Join-Path $libs ('p_' + $_.Name)) -Force }
 
   # 2) 原生库（arm64-release）
+  # -Minimal 时跳过与音乐播放无关的系统模块（分布式KV、关系库、相册、蓝牙、定位、WebView 等），
+  # 引擎是懒加载这些 napi 模块的，HAP 不用到就不会被 dlopen；用到即崩，所以必须真机验证。
   Get-ChildItem $engine -Recurse -Filter '*.so' -ErrorAction SilentlyContinue |
     Where-Object { $_.DirectoryName -match 'arm64-release$' } |
+    Where-Object { -not $minimal -or ($droppedSo -notcontains $_.Name) } |
     ForEach-Object { Copy-Item $_.FullName $jni -Force }
   Get-ChildItem (Join-Path $ArkuiXSdk 'plugins') -Recurse -Filter '*.so' -ErrorAction SilentlyContinue |
     Where-Object { $_.DirectoryName -match 'arm64-release$' } |
+    Where-Object { -not $minimal -or ($droppedSo -notcontains $_.Name) } |
     ForEach-Object { Copy-Item $_.FullName $jni -Force }
 
   # 3) 框架资源
@@ -201,6 +220,7 @@ if (-not (Test-Path $ks)) {
     -dname 'CN=Android Debug,O=Android,C=US' -keyalg RSA -keysize 2048 -validity 10000 > $null 2>&1
 }
 $tag = if ($withRuntime) { 'arkui-x' } else { 'lite' }
+if ($minimal) { $tag = "$tag-min" }
 # 产物名跟着 manifest 里的 versionName 走，避免发版时忘改文件名
 $vm = [regex]::Match($mf, 'android:versionName="([^"]+)"').Groups[1].Value
 if (-not $vm) { $vm = '1.1.0' }
