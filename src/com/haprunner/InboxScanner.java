@@ -105,6 +105,13 @@ public final class InboxScanner {
 
     /** 只扫一个收件箱；extra（可为 null）用于收集探测失败原因 */
     static List<Entry> scanOne(String base, List<String> errs) throws Exception {
+        // 优先读 registry.json：一次请求拿全量索引，省掉逐个目录探测
+        try {
+            List<Entry> reg = scanRegistry(base);
+            if (!reg.isEmpty()) return reg;
+        } catch (Exception ex) {
+            Log.w(LOG, "registry 不可用，回落目录扫描 " + base + " : " + ex);
+        }
         String body = get(base, 6000);
         JSONArray arr = new JSONArray(body.trim());
         Map<String, long[]> sizes = new LinkedHashMap<>();   // 文件名 -> {size}
@@ -144,6 +151,32 @@ public final class InboxScanner {
             }
         }
         return new ArrayList<>(byNo.values());
+    }
+
+    /** 读收件箱总索引 registry.json（服务器每 5 分钟重建） */
+    static List<Entry> scanRegistry(String base) throws Exception {
+        String body = get(base + "registry.json", 6000);
+        JSONObject root = new JSONObject(body.trim());
+        JSONArray arr = root.optJSONArray("items");
+        if (arr == null) throw new Exception("registry 缺少 items");
+        List<Entry> out = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            Entry e = new Entry();
+            e.no = o.optString("no", "");
+            e.pkg = o.optString("pkg", "");
+            e.version = o.optString("version", "");
+            e.code = o.optLong("code", 0);
+            e.isHap = "hap".equalsIgnoreCase(o.optString("ext", ""));
+            e.size = o.optLong("size", -1);
+            e.base = base;
+            e.url = o.optString("url", base + o.optString("file", ""));
+            if (e.no.isEmpty() || e.pkg.isEmpty() || e.code <= 0) continue;
+            out.add(e);
+        }
+        if (out.isEmpty()) throw new Exception("registry 为空");
+        return out;
     }
 
     /**
