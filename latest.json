@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "versionCode": 3,
+  "versionName": "1.2.0",
+  "url": "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/releases/download/v1.2.0/HapRunner-1.2.0-arkui-x.apk",
+  "size": 91083781,
+  "sha256": "004b8a723a8dd9b51b9aafc92af8195c6207a8c9694b5ce1163f0b5814e8e0fc",
+  "notes": "应用自更新：Gitee 多源回退 / 断点续传 / SHA-256 校验 / 系统安装器",
+  "publishedAt": "2026-12-01T09:53:55+08:00"
+}

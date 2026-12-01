@@ -48,9 +48,11 @@ $manifest = [ordered]@{
     publishedAt   = (Get-Date).ToString('s') + '+08:00'
 }
 $json = $manifest | ConvertTo-Json -Depth 4
-Set-Content -Path (Join-Path $pub 'latest.json') -Value $json -Encoding UTF8
+# 清单必须落在仓库根目录，运行器读的是 /raw/main/latest.json
+$outFile = Join-Path $root 'latest.json'
+Set-Content -Path $outFile -Value $json -Encoding UTF8
 
-Write-Host "[OK] publish/latest.json 已生成"
+Write-Host "[OK] latest.json 已生成（仓库根）"
 Write-Host ("  code   : {0}  name: {1}" -f $versionCode, $versionName)
 Write-Host ("  apk    : {0} ({1:N0} bytes)" -f $apkName, $len)
 Write-Host ("  sha256 : {0}" -f $sha)
