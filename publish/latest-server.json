@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "versionCode": 18,
-  "versionName": "1.2.15",
-  "url": "http://206.187.214.190:8083/HapRunner-1.2.15-arkui-x-min.apk",
+  "versionCode": 19,
+  "versionName": "1.2.16",
+  "url": "http://206.187.214.190:8083/HapRunner-1.2.16-arkui-x-min.apk",
   "size": 79888719,
-  "sha256": "29ca4cbb212ffb9834d33ee41d99f747dbdd01a13cae8add0b4af5221c379816",
-  "notes": "自更新检查改造：4 个源并行探测（单个源超时 2.5s/4.5s，整体 9s 封顶），弹窗逐源显示 ✓/✗ 与耗时、总耗时；全源失败时回落到上次成功清单并标注缓存；「换源」新增「测试该源」一键验证。本版建议真机复测。",
-  "publishedAt": "2026-12-02T12:49:50+08:00"
+  "sha256": "df928d6dbb98811a175e30c282d682442d80f84c684f455c388b8c528cd3c497",
+  "notes": "1.2.16：修复分类筛选只在搜索有词时生效的问题（可运行/异常两个 chip 曾显示全部列表）；补 TC-25 用例",
+  "publishedAt": "2026-12-02T17:21:03+08:00"
 }
