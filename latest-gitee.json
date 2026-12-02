@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "versionCode": 19,
-  "versionName": "1.2.16",
-  "url": "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/releases/download/v1.2.16/HapRunner-1.2.16-arkui-x-min.apk",
+  "versionCode": 20,
+  "versionName": "1.3.0",
+  "url": "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/releases/download/v1.3.0/HapRunner-1.3.0-arkui-x-min.apk",
   "size": 79888719,
-  "sha256": "df928d6dbb98811a175e30c282d682442d80f84c684f455c388b8c528cd3c497",
-  "notes": "1.2.16：修复分类筛选只在搜索有词时生效的问题（可运行/异常两个 chip 曾显示全部列表）；补 TC-25 用例",
-  "publishedAt": "2026-12-02T17:21:03+08:00"
+  "sha256": "e547a95e87e8dc94d457d8990a518ad0337f1b666e2ec647cec8bc1b936fec8f",
+  "notes": "1.3.0 收尾版：进入应用弹出收尾公告；退出应用前增加二次确认弹窗。",
+  "publishedAt": "2026-12-02T21:52:36+08:00"
 }

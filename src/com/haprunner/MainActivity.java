@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
     private String bg, card, txt, sub, accent, warn, ok, pillBg, pillFg;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
+    private boolean wrapNoticeShown = false;
     private LinearLayout listBox;
     private ScrollView homeScroll;
     private LinearLayout foundBox;
@@ -276,6 +277,7 @@ public class MainActivity extends Activity {
         refresh();
         ui.postDelayed(statusTicker, 1200);
         handleViewIntent(getIntent());
+        ui.postDelayed(this::showWrapUpNotice, 700);
 
         if (HapScanner.canScanAll(this)) {
             ui.postDelayed(this::startScan, 300);
@@ -499,7 +501,29 @@ public class MainActivity extends Activity {
             refresh();
             return;
         }
-        super.onBackPressed();
+        new AlertDialog.Builder(this)
+                .setTitle("结束 HAP 运行器")
+                .setMessage("退出后会停止正在运行的应用，确定结束吗？")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("结束", (d, w) -> finish())
+                .show();
+    }
+
+    /** 进入应用时的收尾公告，每次启动只弹一次 */
+    private void showWrapUpNotice() {
+        if (wrapNoticeShown || isFinishing()) {
+            return;
+        }
+        wrapNoticeShown = true;
+        try {
+            new AlertDialog.Builder(this)
+                    .setTitle("收尾公告")
+                    .setMessage("HAP 运行器 1.3.0 是本软件的收尾版本，功能已定型，后续不再更新。感谢一路使用。")
+                    .setPositiveButton("知道了", null)
+                    .show();
+        } catch (Throwable ignored) {
+            // 公告失败不影响正常使用
+        }
     }
 
     @Override
