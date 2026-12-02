@@ -29,7 +29,8 @@ foreach ($s in $sources) {
         $row['大小'] = ('{0:N0}' -f [long]$m.size)
         try {
             $head = Invoke-WebRequest -Uri $m.url -Method Head -TimeoutSec 25 -UseBasicParsing
-            $len = $head.Headers['Content-Length']
+            $len = @($head.Headers['Content-Length'])[0]
+            if (-not $len) { $len = $head.RawContentLength }
             if ($len -and [long]$len -eq [long]$m.size) { $row['包地址'] = '✓ 200/' + $len } else { $row['包地址'] = '✗ 长度不符 ' + $len }
         } catch {
             $row['包地址'] = '✗ ' + $_.Exception.Message
