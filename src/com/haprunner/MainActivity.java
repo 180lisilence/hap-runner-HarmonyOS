@@ -1788,7 +1788,8 @@ public class MainActivity extends Activity {
                 return Long.compare(b.file.lastModified(), a.file.lastModified());
             }
         });
-        if (filter.length() > 0) {
+        // 分类与搜索都要过筛：只判 filter.length()>0 会让「可运行/异常」chip 变成摆设
+        if (filter.length() > 0 || !"all".equals(category)) {
             List<HapPackage> hit = new ArrayList<>();
             for (HapPackage p : others) {
                 if (matches(p)) {
