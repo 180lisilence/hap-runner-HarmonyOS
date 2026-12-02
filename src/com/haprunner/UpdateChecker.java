@@ -63,6 +63,21 @@ public final class UpdateChecker {
         boolean cancelled();
     }
 
+    /** 单源检查回执：label 源名、note 结果（✓ 版本号 / ✗ 失败原因）、costMs 耗时 */
+    public interface Status {
+        void onSource(String label, String note, long costMs);
+    }
+
+    /** 单源一次检查的现场，供界面汇总 */
+    public static class SourceState {
+        public String label = "";
+        public String url = "";
+        public boolean ok;
+        public String note = "";
+        public Info info;
+        public long costMs;
+    }
+
     /** 一份可用清单 */
     public static class Info {
         public long code;
@@ -72,6 +87,10 @@ public final class UpdateChecker {
         public String sha256 = "";
         public String notes = "";
         public String source = "";
+        /** 网络全挂时回落到上次成功清单，置 true 让界面标注"缓存" */
+        public boolean fromCache;
+        /** 本次检查里超时未回的源数量，界面据此提示"还有 N 个源没回" */
+        public int timedOut;
         /** 备选下载地址：本次 fetch 里其他源给出的同版本链接 */
         public final List<String> fallbacks = new ArrayList<>();
 
@@ -109,17 +128,71 @@ public final class UpdateChecker {
 
     /** 依次尝试所有源，返回 versionCode 最大的一份；全失败返回 null */
     public static Info fetch(Context ctx, List<String> tried) {
+        return fetch(ctx, tried, null);
+    }
+
+    /**
+     * 并行检查所有源：谁先回谁先报，整体最多等 DEADLINE_MS。
+     * 好处是某个源黑洞（连不上、返回半截）时不再把整个检查拖死，其余源照样出结果；
+     * 全挂时用上次成功清单兜底，界面至少能显示一份可比对的版本，而不是干等。
+     */
+    public static Info fetch(Context ctx, List<String> tried, Status status) {
+        List<String> list = sources(ctx);
+        if (tried != null) {
+            tried.clear();
+            tried.addAll(list);
+        }
+        final List<SourceState> states = java.util.Collections.synchronizedList(new ArrayList<SourceState>());
+        java.util.concurrent.ExecutorService pool =
+                java.util.concurrent.Executors.newFixedThreadPool(Math.max(1, Math.min(4, list.size())));
+        final java.util.concurrent.CountDownLatch latch =
+                new java.util.concurrent.CountDownLatch(list.size());
+        for (String url : list) {
+            final String u = url;
+            pool.execute(() -> {
+                SourceState s = new SourceState();
+                s.url = u;
+                s.label = label(u);
+                long t0 = System.currentTimeMillis();
+                try {
+                    Info i = fetchOne(u);
+                    if (i != null && i.code > 0) {
+                        s.info = i;
+                        s.ok = true;
+                        s.note = "✓ " + i.describe();
+                    } else {
+                        s.note = "✗ 清单为空";
+                    }
+                } catch (Throwable e) {
+                    s.note = "✗ " + shortErr(e);
+                }
+                s.costMs = System.currentTimeMillis() - t0;
+                states.add(s);
+                latch.countDown();
+                if (status != null) status.onSource(s.label, s.note, s.costMs);
+            });
+        }
+        try {
+            latch.await(DEADLINE_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ignored) {
+        }
+        int timedOut = (int) latch.getCount();
+        pool.shutdownNow();
+
         List<Info> all = new ArrayList<>();
-        for (String url : sources(ctx)) {
-            if (tried != null) tried.add(url);
-            try {
-                Info i = fetchOne(url);
-                if (i != null && i.code > 0) all.add(i);
-            } catch (Exception e) {
-                Log.w(LOG, "清单源不可用 " + url + " : " + e);
+        synchronized (states) {
+            for (SourceState s : states) {
+                if (s.ok && s.info != null) all.add(s.info);
             }
         }
-        if (all.isEmpty()) return null;
+        if (all.isEmpty()) {
+            Info cached = loadCache(ctx);
+            if (cached != null) {
+                cached.fromCache = true;
+                cached.timedOut = timedOut;
+            }
+            return cached;
+        }
 
         Info best = null;
         for (Info i : all) {
@@ -131,15 +204,79 @@ public final class UpdateChecker {
         for (Info i : all) {
             if (i.url != null && !i.url.isEmpty() && seen.add(i.url)) best.fallbacks.add(i.url);
         }
+        saveCache(ctx, best);
+        best.timedOut = timedOut;
         return best;
+    }
+
+    private static final int DEADLINE_MS = 9000;
+
+    static String label(String url) {
+        if (url == null) return "源";
+        if (url.contains("206.187.214.190")) return "自建服务器";
+        if (url.contains("gitee.com")) return "Gitee";
+        if (url.contains("github")) return "GitHub";
+        if (url.contains("192.168.") || url.contains("127.0.0.1") || url.contains(":8080")) return "局域网";
+        return "自定义源";
+    }
+
+    private static String shortErr(Throwable e) {
+        String m = e == null ? "" : e.toString();
+        if (e instanceof java.net.SocketTimeoutException) return "连接超时";
+        if (e instanceof java.net.UnknownHostException) return "域名解析失败";
+        if (e instanceof java.net.ConnectException) return "连不上";
+        if (m.startsWith("java.io.IOException: ")) m = m.substring(18);
+        if (m.length() > 42) m = m.substring(0, 42);
+        return m;
+    }
+
+    // ------------------------------------------------------- 上次清单缓存
+
+    private static final String KEY_CACHE = "update_cache_json";
+
+    private static void saveCache(Context ctx, Info i) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("versionCode", i.code);
+            o.put("versionName", i.name);
+            o.put("url", i.url);
+            o.put("size", i.size);
+            o.put("sha256", i.sha256);
+            o.put("notes", i.notes);
+            o.put("source", i.source);
+            o.put("ts", System.currentTimeMillis());
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_CACHE, o.toString()).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static Info loadCache(Context ctx) {
+        try {
+            String s = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CACHE, "");
+            if (s == null || s.isEmpty()) return null;
+            JSONObject o = new JSONObject(s);
+            Info i = new Info();
+            i.code = o.optLong("versionCode", 0);
+            i.name = o.optString("versionName", "");
+            i.url = o.optString("url", "");
+            i.size = o.optLong("size", -1);
+            i.sha256 = o.optString("sha256", "");
+            i.notes = o.optString("notes", "");
+            i.source = o.optString("source", "") + "（缓存）";
+            if (i.code <= 0) return null;
+            return i;
+        } catch (Throwable e) {
+            return null;
+        }
     }
 
     static Info fetchOne(String url) throws Exception {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(4000);
-            c.setReadTimeout(6000);
+            c.setConnectTimeout(2500);
+            c.setReadTimeout(4500);
             c.setInstanceFollowRedirects(true);
             c.setUseCaches(false);
             c.setRequestProperty("User-Agent", "HapRunner-Update/1");

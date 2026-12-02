@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "versionCode": 4,
-  "versionName": "1.2.1",
-  "url": "http://206.187.214.190:8083/HapRunner-1.2.1-arkui-x.apk",
-  "size": 91087877,
-  "sha256": "a01286c0f37c1102bd02ec07db7a4d9ea64f4e18ec3d4073952d55fa3fc0d036",
-  "notes": "1.2.1：GitHub/Gitee/自建8083 三源回退；源不通自动换源下载；断点续传按源隔离",
-  "publishedAt": "2026-12-01T10:50:44+08:00"
+  "versionCode": 18,
+  "versionName": "1.2.15",
+  "url": "http://206.187.214.190:8083/HapRunner-1.2.15-arkui-x-min.apk",
+  "size": 79888719,
+  "sha256": "29ca4cbb212ffb9834d33ee41d99f747dbdd01a13cae8add0b4af5221c379816",
+  "notes": "自更新检查改造：4 个源并行探测（单个源超时 2.5s/4.5s，整体 9s 封顶），弹窗逐源显示 ✓/✗ 与耗时、总耗时；全源失败时回落到上次成功清单并标注缓存；「换源」新增「测试该源」一键验证。本版建议真机复测。",
+  "publishedAt": "2026-12-02T12:49:50+08:00"
 }

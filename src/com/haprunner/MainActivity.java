@@ -1130,7 +1130,8 @@ public class MainActivity extends Activity {
         box.addView(text("当前版本 " + UpdateChecker.localName(this)
                 + "  (" + UpdateChecker.localCode(this) + ")", 16, txt, true));
 
-        updateStatus = text("点「检查更新」从 Gitee 获取新版本，只有这一个功能会联网", 12, sub, false);
+        updateStatus = text("点「检查更新」并行检查 "
+                + UpdateChecker.sources(this).size() + " 个源，只有这个功能会联网", 12, sub, false);
         updateStatus.setPadding(0, dp(10), 0, dp(10));
         box.addView(updateStatus);
 
@@ -1165,8 +1166,10 @@ public class MainActivity extends Activity {
         actions.addView(src, slp);
         box.addView(actions);
 
-        TextView hint = text("源：" + (UpdateChecker.getCustomSource(this).isEmpty()
-                ? "内置 Gitee（可换源）" : UpdateChecker.getCustomSource(this)), 10, sub, false);
+        String custom = UpdateChecker.getCustomSource(this);
+        TextView hint = text("源：" + (custom.isEmpty()
+                ? "自建服务器 / GitHub / Gitee / 局域网（共 "
+                + UpdateChecker.sources(this).size() + " 个，可换源）" : custom), 10, sub, false);
         hint.setPadding(0, dp(8), 0, 0);
         box.addView(hint);
 
@@ -1206,18 +1209,36 @@ public class MainActivity extends Activity {
         updateStage = 1;
         updateAction.setEnabled(false);
         updateAction.setText("检查中…");
-        updateStatus.setText("正在联系 Gitee / 局域网源 …");
+        int n = UpdateChecker.sources(this).size();
+        updateStatus.setText("并行检查 " + n + " 个源（整体最多等 9 秒）…");
 
         final List<String> tried = new ArrayList<>();
+        final StringBuilder log = new StringBuilder();
+        final java.util.concurrent.atomic.AtomicBoolean done =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        final long t0 = System.currentTimeMillis();
         new Thread(() -> {
-            final UpdateChecker.Info info = UpdateChecker.fetch(MainActivity.this, tried);
+            final UpdateChecker.Info info = UpdateChecker.fetch(MainActivity.this, tried,
+                    (label, note, cost) -> ui.post(() -> {
+                        if (updateDialog == null || done.get()) return;
+                        if (log.length() > 0) log.append('\n');
+                        log.append("· ").append(label).append(' ').append(note)
+                                .append("  (").append(cost).append("ms)");
+                        updateStatus.setText(log.toString());
+                    }));
             ui.post(() -> {
+                if (updateDialog == null) return;
+                done.set(true);
                 updateAction.setEnabled(true);
+                long ms = System.currentTimeMillis() - t0;
+                String detail = log.length() == 0 ? "" : "\n检查明细：\n" + log;
+                if (info != null && info.timedOut > 0) detail += "\n· 另有 " + info.timedOut + " 个源超时未回";
+                detail += "\n耗时 " + ms + "ms";
                 if (info == null) {
                     updateStage = 0;
                     updateAction.setText("重新检查");
-                    updateStatus.setText("所有源都没取到清单（试过 " + tried.size()
-                            + " 个地址，可在「换源」里填自己的）");
+                    updateStatus.setText("所有源都没取到清单，也没找到上次成功的记录。可在「换源」里填自己的地址。"
+                            + detail);
                     return;
                 }
                 long local = UpdateChecker.localCode(MainActivity.this);
@@ -1225,7 +1246,9 @@ public class MainActivity extends Activity {
                     updateStage = 0;
                     updateAction.setText("已是最新");
                     updateStatus.setText("远端 " + info.describe() + "，不比当前 " + local
-                            + " 新。\n源：" + info.source);
+                            + " 新。\n源：" + info.source
+                            + (info.fromCache ? "\n（网络不通，显示上次检查结果）" : "")
+                            + detail);
                     return;
                 }
                 updatePending = info;
@@ -1233,7 +1256,9 @@ public class MainActivity extends Activity {
                 updateAction.setText("下载并安装");
                 updateStatus.setText("发现新版本 " + info.describe()
                         + (info.size > 0 ? "  ·  " + (info.size / 1024 / 1024) + " MB" : "")
-                        + "\n" + (info.notes == null || info.notes.isEmpty() ? info.url : info.notes));
+                        + (info.fromCache ? "\n（网络不通，以下载地址为上次记录，可能需要重试）" : "")
+                        + "\n" + (info.notes == null || info.notes.isEmpty() ? info.url : info.notes)
+                        + detail);
             });
         }, "update-check").start();
     }
@@ -1305,6 +1330,28 @@ public class MainActivity extends Activity {
                     UpdateChecker.setCustomSource(this, input.getText().toString());
                     Toast.makeText(this, "已保存", Toast.LENGTH_SHORT).show();
                     if (updateStatus != null) updateStatus.setText("源已更新，点「检查更新」试试");
+                })
+                .setNeutralButton("测试该源", (d, w) -> {
+                    String u = input.getText().toString().trim();
+                    if (u.isEmpty()) u = UpdateChecker.BUILTIN_SOURCES[0];
+                    final String url = u;
+                    Toast.makeText(this, "正在测试 " + url, Toast.LENGTH_SHORT).show();
+                    new Thread(() -> {
+                        String msg;
+                        long t0 = System.currentTimeMillis();
+                        try {
+                            UpdateChecker.Info i = UpdateChecker.fetchOne(url);
+                            msg = (i == null ? "能连通，但清单里没有可用版本" : "可用：" + i.describe());
+                        } catch (Throwable e) {
+                            msg = "失败：" + e;
+                        }
+                        msg = msg + "（" + (System.currentTimeMillis() - t0) + "ms）";
+                        final String out = msg;
+                        ui.post(() -> {
+                            if (updateStatus != null) updateStatus.setText("测试 " + url + "\n" + out);
+                            Toast.makeText(this, out, Toast.LENGTH_LONG).show();
+                        });
+                    }, "update-test").start();
                 })
                 .setNegativeButton("取消", null).show();
     }
