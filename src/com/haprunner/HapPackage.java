@@ -17,6 +17,10 @@ import java.util.zip.ZipFile;
 public class HapPackage {
 
     public String name = "";
+    /** 用户可读应用名（解析自 label / string.json）；为空时界面回退到包名末段或文件名 */
+    public String appLabel = "";
+    /** module/app 段声明的 label（可能是字面量或 $string:xxx 引用） */
+    public String labelRef = "";
     public File file;
     public long size;
     public String sha = "";
@@ -163,6 +167,7 @@ public class HapPackage {
             ZipFile zip = new ZipFile(hap);
             String moduleJson = null;
             String configJson = null;
+            String stringJson = null;
             for (java.util.Enumeration<? extends ZipEntry> e = zip.entries(); e.hasMoreElements(); ) {
                 ZipEntry ze = e.nextElement();
                 if (ze.isDirectory()) {
@@ -178,6 +183,8 @@ public class HapPackage {
                     moduleJson = read(zip.getInputStream(ze));
                 } else if (n.equals("config.json")) {
                     configJson = read(zip.getInputStream(ze));
+                } else if (n.replace('\\', '/').endsWith("element/string.json")) {
+                    stringJson = read(zip.getInputStream(ze));
                 } else if (n.endsWith("ets/modules.abc")) {
                     p.abcSize = ze.getSize();
                     p.abcInfo = probeAbc(zip.getInputStream(ze));
@@ -211,6 +218,7 @@ public class HapPackage {
             } else {
                 p.error = "不是有效的 HarmonyOS 应用包";
             }
+            p.appLabel = resolveAppLabel(p.labelRef, stringJson);
         } catch (Exception e) {
             p.error = "解析失败：" + e;
         }
@@ -224,6 +232,7 @@ public class HapPackage {
             org.json.JSONObject mod = root.optJSONObject("module");
             if (app != null) {
                 bundleName = app.optString("bundleName", "-");
+                labelRef = app.optString("label", "");
                 versionName = app.optString("versionName", "-");
                 versionCode = app.optInt("versionCode", 0);
                 minApi = app.optInt("minAPIVersion", 0);
@@ -238,6 +247,9 @@ public class HapPackage {
             if (mod != null) {
                 moduleName = mod.optString("name", "entry");
                 moduleType = mod.optString("type", "-");
+                if (labelRef.isEmpty()) {
+                    labelRef = mod.optString("label", "");
+                }
                 virtualMachine = mod.optString("virtualMachine", "-");
                 mainElement = mod.optString("mainElement", "-");
                 pagesProfile = mod.optString("pages", "-");
@@ -284,6 +296,7 @@ public class HapPackage {
             org.json.JSONObject mod = root.optJSONObject("module");
             if (app != null) {
                 bundleName = app.optString("bundleName", "-");
+                labelRef = app.optString("label", "");
                 org.json.JSONObject ver = app.optJSONObject("version");
                 if (ver != null) {
                     versionName = ver.optString("name", "-");
@@ -376,6 +389,67 @@ public class HapPackage {
 
     public String brief() {
         return versionLabel() + "  ·  " + (size / 1024) + " KB";
+    }
+
+    /**
+     * 解析用户可读应用名：优先 module/app 段的字面 label；若为 $string:xxx 引用则查 string.json；
+     * 都取不到时返回空串，由界面回退到包名末段或文件名。
+     */
+    private static String resolveAppLabel(String label, String stringJson) {
+        if (label == null) {
+            return "";
+        }
+        label = label.trim();
+        if (label.isEmpty()) {
+            return "";
+        }
+        if (label.startsWith("$string:")) {
+            String key = label.substring("$string:".length());
+            String literal = lookupStringResource(stringJson, key);
+            return literal == null ? "" : literal;
+        }
+        // 直接写死的名字（去掉可能的引号）
+        return label.replace("\"", "").trim();
+    }
+
+    /** 从 resources/base/element/string.json 按 name 取 value；取不到返回 null */
+    private static String lookupStringResource(String stringJson, String key) {
+        if (stringJson == null || key == null || key.isEmpty()) {
+            return null;
+        }
+        try {
+            org.json.JSONObject root = new org.json.JSONObject(stringJson);
+            org.json.JSONObject res = root.optJSONObject("string");
+            if (res == null) {
+                return null;
+            }
+            if (res.has(key)) {
+                return res.optString(key, "");
+            }
+            org.json.JSONArray arr = res.optJSONArray(key);
+            if (arr != null && arr.length() > 0) {
+                return arr.optJSONObject(0).optString("value", "");
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    /** 界面展示名：优先可读 Label，其次包名末段，最后文件名（去扩展名） */
+    public String displayName() {
+        if (appLabel != null && !appLabel.isEmpty()) {
+            return appLabel;
+        }
+        if (bundleName != null && !bundleName.isEmpty() && !"-".equals(bundleName)) {
+            int dot = bundleName.lastIndexOf('.');
+            String tail = dot >= 0 ? bundleName.substring(dot + 1) : bundleName;
+            if (!tail.isEmpty()) {
+                return tail;
+            }
+        }
+        String fn = name == null ? "" : name;
+        int dot2 = fn.lastIndexOf('.');
+        return dot2 > 0 ? fn.substring(0, dot2) : fn;
     }
 
     /** 版本显示：versionName (versionCode)，缺项时回退到可用字段 */
