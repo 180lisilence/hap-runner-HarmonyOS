@@ -15,7 +15,8 @@ import sys
 
 import paramiko
 
-HOST, USER, PWD = "206.187.214.190", "root", "LIli186137lc"
+HOST, USER = "59.110.105.227", "root"
+KEY = os.environ.get("MARKET_KEY", r"C:\Users\Administrator\.ssh\yun.pem")
 INBOX = "/www/wwwroot/updater/inbox"
 
 
@@ -64,7 +65,7 @@ def main():
 
     cli = paramiko.SSHClient()
     cli.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    cli.connect(HOST, username=USER, password=PWD, timeout=25)
+    cli.connect(HOST, username=USER, key_filename=KEY, timeout=25)
     sftp = cli.open_sftp()
 
     # 同名文件大小一致就跳过上传（重跑幂等）
@@ -74,7 +75,7 @@ def main():
             print("已存在，跳过上传：%s (%d B)" % (name, st.st_size))
             sftp.close()
             cli.close()
-            print("URL http://206.187.214.190:8083/inbox/" + name)
+            print("URL http://59.110.105.227:8081/updater/inbox/" + name)
             return
     except FileNotFoundError:
         pass
@@ -100,7 +101,7 @@ def main():
         run("python3 /www/wwwroot/updater/make_registry.py")
     run("sha256sum " + dst)
     cli.close()
-    print("URL http://206.187.214.190:8083/inbox/" + name)
+    print("URL http://59.110.105.227:8081/updater/inbox/" + name)
 
 
 if __name__ == "__main__":
