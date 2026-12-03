@@ -30,6 +30,7 @@ function Get-Advice([string]$code) {
         'EXTENSION_ONLY' { '如需运行，请找包含页面 Ability 的对应应用包。' }
         'DEVICE_MISMATCH' { '该包面向其他设备类型，当前手机环境不匹配。' }
         'RUNTIME_MISSING' { '用带运行时的完整版重新构建，或在已装运行环境的设备上打开。' }
+        'RUNTIME_VERSION_MISSING' { '在弹窗中点「下载运行时」获取对应版本；若提示下载源未配置，需先在设置中配置运行时仓库地址。' }
         'ABI_MISSING' { '换与包内 ABI 匹配的设备，或联系开发者提供对应 ABI 的原生库。' }
         'BYTECODE_UNSUPPORTED' { '用与当前引擎版本匹配的工具链重新编译，或升级运行时引擎。' }
         'HSP_UNSUPPORTED' { '缺少共享包/依赖模块，多模块加载暂未支持，无法单独运行。' }
@@ -42,6 +43,7 @@ function Get-Level([string]$code) {
     switch ($code) {
         'OK' { '可运行' }
         'RUNTIME_MISSING' { '仅可查看/解包' }
+        'RUNTIME_VERSION_MISSING' { '仅可查看/解包' }
         'UNRECOGNIZED' { '待验证' }
         default { '明确不支持' }
     }
@@ -195,6 +197,7 @@ function Exit-Code([string]$code) {
     switch ($code) {
         'OK' { 0 }
         'RUNTIME_MISSING' { 1 }
+        'RUNTIME_VERSION_MISSING' { 1 }
         'SECURITY_REJECTED' { 3 }
         default { 2 }
     }

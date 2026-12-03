@@ -34,6 +34,16 @@ public final class Verdict {
     /** 安全检查未通过，已拒绝落盘/运行 */
     public static final String SECURITY_REJECTED = "SECURITY_REJECTED";
 
+    /**
+     * 对外说明页按此顺序列出全部判定码；顺序与 computeVerdict 判定顺序无关，仅用于展示。
+     * 新增判定码后在此登记，App 内说明页自动带出等级/文案/建议。
+     */
+    public static final String[] ALL_CODES = {
+            OK, UNRECOGNIZED, FA_UNSUPPORTED, NO_ABC, EXTENSION_ONLY, DEVICE_MISMATCH,
+            RUNTIME_MISSING, RUNTIME_VERSION_MISSING, ABI_MISSING, BYTECODE_UNSUPPORTED,
+            HSP_UNSUPPORTED, SECURITY_REJECTED
+    };
+
     // ---- 支持等级 ----
     public static final String LEVEL_RUNNABLE = "可运行";
     public static final String LEVEL_VIEW_ONLY = "仅可查看/解包";

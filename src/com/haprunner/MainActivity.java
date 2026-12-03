@@ -1093,6 +1093,10 @@ public class MainActivity extends Activity {
         repoRow.setOnClickListener(v -> editRepoBase());
         box.addView(repoRow);
 
+        TextView verdictRow = settingsRow("判定码说明");
+        verdictRow.setOnClickListener(v -> showVerdictHelp());
+        box.addView(verdictRow);
+
         TextView aboutRow = settingsRow("关于本运行器");
         aboutRow.setOnClickListener(v -> showAbout());
         box.addView(aboutRow);
@@ -1402,6 +1406,69 @@ public class MainActivity extends Activity {
                 .setPositiveButton("知道了", null).show();
     }
 
+    /** 判定码自查说明：等级/人话/建议均取自 Verdict 单一真相源，UI 不另写文案 */
+    private void showVerdictHelp() {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(12), dp(16), dp(10));
+        scroll.addView(box, new ViewGroup.LayoutParams(-1, -2));
+
+        box.addView(text("每个 HAP 都会得到一个判定码；下面列出全部码的含义与建议动作。", 12, sub, false));
+        box.addView(space(10));
+
+        for (String code : Verdict.ALL_CODES) {
+            Verdict v = Verdict.byCode(code, null);
+
+            LinearLayout cardView = new LinearLayout(this);
+            cardView.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(Color.parseColor(card));
+            bg.setCornerRadius(dp(12));
+            cardView.setBackground(bg);
+            cardView.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+            LinearLayout head = new LinearLayout(this);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            TextView codeTv = text(v.code, 13, txt, true);
+            codeTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            head.addView(codeTv);
+            TextView levelTv = text("  · " + v.level, 11, levelHex(v.level), false);
+            head.addView(levelTv);
+            cardView.addView(head);
+
+            cardView.addView(space(6));
+            cardView.addView(text(v.summary, 13, txt, false));
+            cardView.addView(space(4));
+            cardView.addView(text("建议：" + v.advice, 12, sub, false));
+
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
+            cp.topMargin = dp(10);
+            cardView.setLayoutParams(cp);
+            box.addView(cardView);
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle("判定码说明")
+                .setView(scroll)
+                .setPositiveButton("关闭", null)
+                .show();
+    }
+
+    private String levelHex(String level) {
+        if (Verdict.LEVEL_RUNNABLE.equals(level)) return ok;
+        if (Verdict.LEVEL_VIEW_ONLY.equals(level)) return warn;
+        if (Verdict.LEVEL_UNKNOWN.equals(level)) return sub;
+        return accent;
+    }
+
+    private View space(int dp) {
+        View v = new View(this);
+        v.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(dp)));
+        return v;
+    }
+
     private void showAbout() {
         List<String> cached = RuntimeManager.cachedVersions();
         String rt = "运行时信息：内置版本 " + RuntimeManager.BUNDLED_VERSION
@@ -1420,6 +1487,8 @@ public class MainActivity extends Activity {
                 + "宿主包名 com.haprunner，版本 " + selfVersionName() + "（versionCode " + selfVersionCode() + "），单 arm64-v8a。\n\n"
                 + "开源借鉴：ArkUI-X 跨平台框架与 OpenHarmony 系统组件（开放原子开源项目，Apache-2.0 协议）、"
                 + "方舟 Panda 字节码虚拟机及官方示例工程；选择 / 扫描 / 解析 / 解包 / 隔离 / 判定等壳层代码为本项目自研。\n\n"
+                + "反馈问题时请附上：应用版本号、HAP 判定码（见「判定码说明」）、导出的运行日志，"
+                + "以及设备型号与系统版本，便于定位。\n\n"
                 + "说明：本项目为个人学习用途，与 HarmonyOS / OpenHarmony 官方无关；运行时与引擎版权归原项目所有。";
 
         new AlertDialog.Builder(this)

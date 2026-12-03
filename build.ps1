@@ -155,8 +155,16 @@ $mfPath = Join-Path $build 'AndroidManifest.xml'
 Set-Content $mfPath $mf -Encoding utf8
 
 Write-Host '== 1/6 aapt2 compile =='
-& (Join-Path $bt 'aapt2.exe') compile --dir (Join-Path $root 'res') -o (Join-Path $build 'res.zip') 2>&1 | ForEach-Object { Write-Host $_ }
-if ($LASTEXITCODE -ne 0) { throw 'aapt2 compile failed' }
+$resDir = Join-Path $root 'res'
+$resZip = Join-Path $build 'res.zip'
+& (Join-Path $bt 'aapt2.exe') compile --dir $resDir -o $resZip 2>&1 | ForEach-Object { Write-Host $_ }
+if ($LASTEXITCODE -ne 0) {
+  # 个别环境下 --dir 枚举中文路径目录失败（单文件编译正常），回退为显式文件列表
+  Write-Host '[i] --dir 失败，回退到显式文件列表编译'
+  $resFiles = @(Get-ChildItem $resDir -Recurse -File | ForEach-Object { $_.FullName })
+  & (Join-Path $bt 'aapt2.exe') compile @resFiles -o $resZip 2>&1 | ForEach-Object { Write-Host $_ }
+  if ($LASTEXITCODE -ne 0) { throw 'aapt2 compile failed' }
+}
 
 Write-Host '== 2/6 aapt2 link =='
 $linkArgs = @('-o', (Join-Path $build 'base.apk'), '-I', $androidJar,
