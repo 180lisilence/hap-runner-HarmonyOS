@@ -53,10 +53,23 @@
   .log li{padding:13px 16px}
   footer{margin-top:72px;padding-top:28px;border-top:1px solid var(--line);color:var(--weak);font-size:13px}
   .path{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--weak);word-break:break-all}
+  .deprec{
+    background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.4);
+    color:#FCD34D;border-radius:14px;padding:16px 18px;margin-bottom:28px;font-size:14px;line-height:1.7;
+  }
+  .deprec b{color:#FDE682}
+  .deprec a{color:#FCD34D}
+  .dead{color:var(--weak);text-decoration:line-through}
 </style>
 </head>
 <body>
 <div class="wrap">
+
+  <div class="deprec">
+    <b>本页为历史留档副本，已停止维护。</b> 最新版本说明与下载入口以正式官网为准：
+    <a href="https://180lisilence.github.io/hap-runner-HarmonyOS/">https://180lisilence.github.io/hap-runner-HarmonyOS/</a><br>
+    下方旧链接指向已停用的自建 8083 源，请勿使用；版本与指纹信息以正式官网为准。
+  </div>
 
   <header>
     <span class="badge">云客工作室 · 个人学习项目</span>
@@ -81,7 +94,7 @@
       <span class="meta">版本 1.3.0 · 76.2 MB · 单 arm64-v8a</span>
       <p class="desc">基于 ArkUI-X 的通用 HAP 宿主：选择、扫描、解包、渲染。
         选进来的包即出现在「我的应用」，判定通过即可运行。</p>
-      <a class="btn" href="http://206.187.214.190:8083/HapRunner-1.3.0-arkui-x-min.apk">下载 APK</a>
+      <a class="btn ghost" href="https://180lisilence.github.io/hap-runner-HarmonyOS/">前往官网下载（旧 8083 链接已停用）</a>
     </div>
   </div>
 
@@ -131,7 +144,7 @@
   <footer>
     <div>云客工作室 · 个人学习用途，与 HarmonyOS / OpenHarmony 官方无关。</div>
     <div style="margin-top:8px">运行时与引擎版权归 ArkUI-X / 开放原子开源基金会所有（Apache-2.0）。</div>
-    <div class="path" style="margin-top:12px">更新收件箱：http://206.187.214.190:8083/inbox/</div>
+    <div class="path" style="margin-top:12px">更新收件箱（已停用）：<span class="dead">http://206.187.214.190:8083/inbox/</span></div>
   </footer>
 
 </div>
