@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.content.Intent;
 import android.os.Process;
 import android.graphics.Canvas;
@@ -70,7 +71,7 @@ public class MainActivity extends Activity {
     private static final String AGREEMENT_BODY = "欢迎使用 HAP 运行器。使用本服务前，请了解我们对你个人信息的处理方式：\n\n"
             + "· 仅读取你手动选择或扫描到的 .hap 文件，复制到本机私有目录后解析运行；\n"
             + "· 本应用不上传任何文件，也不收集使用统计；运行起来的应用自行联网，属其自身行为；\n"
-            + "· 崩溃与运行日志仅保存在本机，只有你主动导出时才经系统分享面板交给你选择的应用；\n"
+            + "· 崩溃、运行与操作记录仅保存在本机，只有你主动导出时才经系统分享面板交给你选择的应用；\n"
             + "· 存储读取用于扫描和读取 .hap，前台服务与唤醒用于运行期间保活，均可在系统设置随时撤销。\n\n"
             + "点击「同意」即表示你已阅读并接受上述用户协议与隐私政策概要。";
 
@@ -291,6 +292,7 @@ public class MainActivity extends Activity {
         setContentView(shell);
         sortMode = getSharedPreferences(PREFS, MODE_PRIVATE).getString("sort_mode", "version");
         installCrashLogger();
+        opLog("启动", "应用启动 " + selfVersionName() + "(" + selfVersionCode() + ")");
         startHapsWatcher();
         refresh();
         ui.postDelayed(statusTicker, 1200);
@@ -305,6 +307,7 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------- 自动扫描
 
     private void openTreePicker() {
+        opLog("导入", "选择文件夹");
         try {
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_TREE);
         } catch (Exception e) {
@@ -314,6 +317,7 @@ public class MainActivity extends Activity {
 
     private void requestAllFilesAccess() {
         if (Build.VERSION.SDK_INT >= 30) {
+            opLog("权限", "跳转「所有文件访问权限」设置页");
             try {
                 startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                         Uri.parse("package:" + getPackageName())));
@@ -321,6 +325,7 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "请在系统设置中授予完整存储权限", Toast.LENGTH_LONG).show();
             }
         } else if (Build.VERSION.SDK_INT >= 23) {
+            opLog("权限", "申请存储读取权限");
             requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE}, REQ_STORAGE);
         }
     }
@@ -329,6 +334,9 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_STORAGE) {
+            boolean granted = grantResults != null && grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            opLog("权限", granted ? "存储读取权限已授予" : "存储读取权限被拒绝");
             startScan();
         }
     }
@@ -338,6 +346,7 @@ public class MainActivity extends Activity {
     }
 
     private void startScan(boolean deep) {
+        opLog("扫描", deep ? "深度扫描本机目录" : "扫描本机目录");
         if (scanner != null) {
             scanner.setDeepScan(deep);
         }
@@ -559,6 +568,7 @@ public class MainActivity extends Activity {
                         + " module=" + pkg.moduleName + " ability=" + pkg.primaryAbility()
                         + " verdict=" + iv.code + " " + iv.summary);
                 ui.post(() -> {
+                    opLog("导入", "导入 " + local.getName() + " · " + pkg.bundleName);
                     Toast.makeText(this, "已加入列表", Toast.LENGTH_SHORT).show();
                     refresh();
                     // 导入后把首屏拉回「我的应用」，否则用户看不到刚加进来的卡片
@@ -571,6 +581,7 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception e) {
                 Log.e(LOG, "scan-import failed", e);
+                opLog("导入", "导入失败：" + e.getMessage());
                 ui.post(() -> Toast.makeText(this, "导入失败：" + e.getMessage(), Toast.LENGTH_LONG).show());
             }
         }).start();
@@ -600,9 +611,11 @@ public class MainActivity extends Activity {
                 unpack(pkg);
                 Log.i(LOG, "view-intent imported " + local.getName() + " bundle=" + pkg.bundleName
                         + " module=" + pkg.moduleName + " ability=" + pkg.primaryAbility());
+                opLog("导入", "外部打开方式导入 " + local.getName() + " · " + pkg.bundleName);
                 ui.post(this::refresh);
             } catch (Exception e) {
                 Log.e(LOG, "view-intent import failed", e);
+                opLog("导入", "外部导入失败：" + e.getMessage());
             }
         }).start();
     }
@@ -675,6 +688,7 @@ public class MainActivity extends Activity {
             agree.setOnClickListener(v -> {
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                         .putLong(KEY_AGREEMENT_VC, selfVersionCode()).apply();
+                opLog("协议", "同意用户协议与隐私政策");
                 if (agreementDialog != null && agreementDialog.isShowing()) agreementDialog.dismiss();
                 showUpdateNotice(false);
             });
@@ -683,7 +697,10 @@ public class MainActivity extends Activity {
             TextView refuse = text("不同意并退出", 15, "#16171c", false);
             refuse.setGravity(Gravity.CENTER);
             refuse.setPadding(dp(20), dp(12), dp(20), dp(6));
-            refuse.setOnClickListener(v -> exitApp());
+            refuse.setOnClickListener(v -> {
+                opLog("协议", "不同意并退出应用");
+                exitApp();
+            });
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
             rp.topMargin = dp(8);
             card.addView(refuse, rp);
@@ -812,6 +829,9 @@ public class MainActivity extends Activity {
                 if (!manual) {
                     getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                             .putLong(KEY_NOTICE_VC, selfVersionCode()).apply();
+                    opLog("公告", "已读更新公告");
+                } else {
+                    opLog("公告", "手动查看更新公告");
                 }
                 if (noticeDialog != null && noticeDialog.isShowing()) noticeDialog.dismiss();
             });
@@ -832,6 +852,11 @@ public class MainActivity extends Activity {
         try { finish(); } catch (Throwable ignored) {}
         Process.killProcess(Process.myPid());
         System.exit(0);
+    }
+
+    /** 操作日志写入包装：仅本机私有目录，不联网、不上传。 */
+    private void opLog(String tag, String msg) {
+        OpLog.record(this, tag, msg);
     }
 
     @Override
@@ -1041,7 +1066,7 @@ public class MainActivity extends Activity {
 
     private void showMoreMenu() {
         String[] items = {"设备与环境", "排序方式", "扫描本机", "深度扫描", "选择文件夹", "存储权限",
-                "存储与缓存", "导出运行日志", "停止运行", "检查更新", "设置", "关于本运行器"};
+                "存储与缓存", "操作日志", "导出运行日志", "停止运行", "检查更新", "设置", "关于本运行器"};
         new AlertDialog.Builder(this)
                 .setTitle("更多")
                 .setItems(items, (d, i) -> {
@@ -1053,10 +1078,11 @@ public class MainActivity extends Activity {
                         case 4: openTreePicker(); break;
                         case 5: requestAllFilesAccess(); break;
                         case 6: showStorageDialog(); break;
-                        case 7: exportLogs(); break;
-                        case 8: stopRunning(); break;
-                        case 9: showUpdateDialog(); break;
-                        case 10: showSettings(); break;
+                        case 7: showOpLogDialog(); break;
+                        case 8: exportLogs(); break;
+                        case 9: stopRunning(); break;
+                        case 10: showUpdateDialog(); break;
+                        case 11: showSettings(); break;
                         default: showAbout(); break;
                     }
                 })
@@ -1191,6 +1217,7 @@ public class MainActivity extends Activity {
     }
 
     private void stopRunning() {
+        opLog("运行", "停止运行 " + (runningName.isEmpty() ? "" : runningName));
         killHostProcess();
         runningName = "";
         runningBundle = "";
@@ -1229,6 +1256,31 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** 操作日志弹窗：本机最近记录，新→旧；可清空。仅本机，不联网。 */
+    private void showOpLogDialog() {
+        List<OpLog.Entry> all = OpLog.list(this);
+        String msg;
+        if (all.isEmpty()) {
+            msg = "暂无操作记录。";
+        } else {
+            StringBuilder sb = new StringBuilder();
+            for (OpLog.Entry e : all) {
+                sb.append(e.timeLabel()).append("  [").append(e.tag).append("]  ").append(e.msg).append('\n');
+            }
+            msg = sb.toString().trim();
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("操作日志（本机最近 " + all.size() + " 条）")
+                .setMessage(msg)
+                .setNegativeButton("清空", (dlg, w) -> {
+                    OpLog.clear(this);
+                    opLog("设置", "清空操作日志");
+                    showOpLogDialog();
+                })
+                .setPositiveButton("关闭", null)
+                .show();
+    }
+
     /** 导出运行日志：设备信息 + 崩栈 + 应用列表 + logcat 片段，生成 txt 后分享 */
     private void exportLogs() {
         Toast.makeText(this, "正在收集日志…", Toast.LENGTH_SHORT).show();
@@ -1255,6 +1307,8 @@ public class MainActivity extends Activity {
                 }
                 sb.append("- ").append(f.getName()).append("  ").append(f.length() / 1024).append(" KB\n");
             }
+            sb.append("\n=== 最近操作记录 ===\n");
+            sb.append(OpLog.toText(this));
             sb.append("\n=== 最近崩溃 ===\n");
             File logDir = new File(getFilesDir(), "logs");
             File[] crashes = logDir.listFiles((d, n) -> n.endsWith(".txt"));
@@ -1378,6 +1432,7 @@ public class MainActivity extends Activity {
         String cur = resolveTheme();
         String next = "auto".equals(cur) ? "light" : ("light".equals(cur) ? "dark" : "auto");
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("theme", next).apply();
+        opLog("设置", "切换明暗模式：" + next);
         if (settingsDialog != null) { settingsDialog.dismiss(); settingsDialog = null; }
         recreate();
     }
@@ -1501,6 +1556,7 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------- 应用自更新
 
     private void showUpdateDialog() {
+        opLog("更新", "检查应用更新");
         if (updateDialog != null) { updateDialog.dismiss(); updateDialog = null; }
 
         LinearLayout box = new LinearLayout(this);
@@ -1746,7 +1802,7 @@ public class MainActivity extends Activity {
                 + "· 本应用不上传任何文件，也不收集使用统计\n"
                 + "· 运行起来的应用如果自己联网，那是它自己的行为，与本运行器无关\n\n"
                 + "日志\n"
-                + "· 崩溃与运行日志只写在本机（files/logs、外部私有目录 logs）\n"
+                + "· 崩溃、运行与操作记录只写在本机（files/logs、files/oplog.json、外部私有目录 logs）\n"
                 + "· 只有你主动点「导出运行日志」时，才会通过系统分享面板交给你选择的应用\n\n"
                 + "权限说明\n"
                 + "· 存储读取：扫描和读取 .hap（Android 11+ 扫整机还需「所有文件访问权限」，可随时在系统设置撤销）\n"
@@ -2003,6 +2059,7 @@ public class MainActivity extends Activity {
     }
 
     private void openPicker() {
+        opLog("导入", "打开文件选择器");
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("*/*");
@@ -2055,11 +2112,13 @@ public class MainActivity extends Activity {
                         + " minApi=" + pkg.minApi + " abc=" + pkg.abcInfo
                         + " unpacked=" + (unpacked != null ? unpacked.getAbsolutePath() : "null"));
                 ui.post(() -> {
+                    opLog("导入", "选择文件导入 " + local.getName() + " · " + pkg.bundleName);
                     Toast.makeText(this, "已加入列表", Toast.LENGTH_SHORT).show();
                     refresh();
                 });
             } catch (Exception e) {
                 Log.e(LOG, "import failed", e);
+                opLog("导入", "选择文件导入失败：" + e.getMessage());
                 ui.post(() -> Toast.makeText(this, "导入失败：" + e.getMessage(), Toast.LENGTH_LONG).show());
             }
         }).start();
@@ -2150,6 +2209,7 @@ public class MainActivity extends Activity {
                         }
                     }
                     final long freed = before - dirSize(root);
+                    opLog("缓存", "清理解包缓存，释放 " + mb(freed));
                     ui.post(() -> {
                         if (isFinishing()) {
                             return;
@@ -2672,6 +2732,7 @@ public class MainActivity extends Activity {
         Verdict v = pkg.computeVerdict();
         if (!v.isRunnable()) {
             Log.i(LOG, "tryRun reject code=" + v.code + " pkg=" + pkg.name);
+            opLog("运行", "未运行 " + pkg.name + "：" + v.code);
             String msg = v.detail;
             if (Verdict.RUNTIME_MISSING.equals(v.code)) {
                 msg = msg + "\n" + RuntimeProbe.describe();
@@ -2710,10 +2771,12 @@ public class MainActivity extends Activity {
             runningName = pkg.name;
             runningBundle = pkg.bundleName;
             runningAt = System.currentTimeMillis();
+            opLog("运行", "启动 " + pkg.name + " · " + pkg.bundleName);
             ui.postDelayed(this::refreshRunningLine, 800);
             ui.postDelayed(this::refresh, 900);
         } catch (SecurityReject sr) {
             Log.w(LOG, "security reject: " + sr.reason);
+            opLog("运行", "安全拒绝：" + sr.reason);
             Verdict sv = Verdict.byCode(Verdict.SECURITY_REJECTED, sr.reason);
             new AlertDialog.Builder(this)
                     .setTitle(sv.level)
@@ -2721,6 +2784,7 @@ public class MainActivity extends Activity {
                     .setPositiveButton("知道了", null).show();
         } catch (Throwable t) {
             Log.e(LOG, "launch failed", t);
+            opLog("运行", "启动失败：" + t.getMessage());
             Toast.makeText(this, "启动失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
         }
     }

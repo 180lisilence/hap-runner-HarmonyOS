@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "versionCode": 24,
-  "versionName": "1.3.4",
-  "url": "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/releases/download/v1.3.4/HapRunner-1.3.4-arkui-x-min.apk",
-  "size": 79896911,
-  "sha256": "7bc40e07dcd3cee02f6ff3999f886bb7f5ac4f8215a9a43e5759cb5284ac5c2c",
-  "notes": "1.3.4：拆分首启弹窗。「用户协议和隐私政策概要」为独立授权弹窗，双按钮「同意 / 不同意并退出」；「更新公告」为独立弹窗，正文联网同步市场清单本应用更新说明，离线用内置兜底，单按钮「知道了」关闭。两者按版本分别记忆，设置页可回看公告。",
-  "publishedAt": "2026-12-05T17:12:29+08:00"
+  "versionCode": 25,
+  "versionName": "1.3.5",
+  "url": "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/releases/download/v1.3.5/HapRunner-1.3.5-arkui-x-min.apk",
+  "size": 79901007,
+  "sha256": "9e8b2edd1e0287078ea2f7f2dd1aab400f107fc89a97819f1ed2e8f9d4b498cf",
+  "notes": "1.3.5：新增本机操作日志。记录启动、协议授权、公告已读、导入、扫描、权限、运行、停止、缓存清理、主题切换等关键交互，仅保存在本机、不联网；更多菜单可查看最近记录、清空，并随导出运行日志一并带走。",
+  "publishedAt": "2026-12-05T18:19:41+08:00"
 }

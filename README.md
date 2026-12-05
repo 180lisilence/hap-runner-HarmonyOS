@@ -4,7 +4,7 @@
 > 一个 Android 侧宿主：在安卓手机上选择、解析、解包并运行 HarmonyOS 的 `.hap` 应用，页面经 ArkUI-X 运行时渲染。
 
 - 包名：`com.haprunner`
-- 版本：`1.3.4`（versionCode 24）
+- 版本：`1.3.5`（versionCode 25）
 - 兼容：minSdk 21 / targetSdk 31，arm64-v8a
 - 定位：通用容器，APK 不内置任何示例 HAP 模块；装什么跑什么
 
