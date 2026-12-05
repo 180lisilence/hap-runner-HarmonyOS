@@ -59,11 +59,20 @@ public class MainActivity extends Activity {
 
     /** 市场清单（阿里云 ECS 59.110.105.227:8081）：更新公告正文取本应用条目 notes */
     private static final String MARKET_MANIFEST_URL = "http://59.110.105.227:8081/updater/manifest.json";
-    /** 已接受更新公告时记录的本机 versionCode；高于此值的新版本会再次提示 */
+    /** 已同意用户协议时记录的本机 versionCode；高于此值的新版本会再次提示 */
+    private static final String KEY_AGREEMENT_VC = "agreement_accepted_vc";
+    /** 已读更新公告时记录的本机 versionCode；高于此值的新版本会再次提示 */
     private static final String KEY_NOTICE_VC = "notice_accepted_vc";
     /** 联网取公告失败 / 清单无 notes 时的兜底文案 */
     private static final String FALLBACK_NOTICE = "欢迎使用 HAP 运行器。本次更新优化了界面与交互细节，"
             + "完善了 HAP 解析、导入与运行流程，修复了已知问题。如在使用中遇到问题，可在「更多」中反馈。";
+    /** 首次启动协议弹窗正文（用户协议与隐私政策概要） */
+    private static final String AGREEMENT_BODY = "欢迎使用 HAP 运行器。使用本服务前，请了解我们对你个人信息的处理方式：\n\n"
+            + "· 仅读取你手动选择或扫描到的 .hap 文件，复制到本机私有目录后解析运行；\n"
+            + "· 本应用不上传任何文件，也不收集使用统计；运行起来的应用自行联网，属其自身行为；\n"
+            + "· 崩溃与运行日志仅保存在本机，只有你主动导出时才经系统分享面板交给你选择的应用；\n"
+            + "· 存储读取用于扫描和读取 .hap，前台服务与唤醒用于运行期间保活，均可在系统设置随时撤销。\n\n"
+            + "点击「同意」即表示你已阅读并接受上述用户协议与隐私政策概要。";
 
     // 主题色板（深浅两套，由设置页切换后重建页面生效）
     private String bg, card, txt, sub, accent, warn, ok, pillBg, pillFg;
@@ -83,6 +92,7 @@ public class MainActivity extends Activity {
     private HapStore store;
     private HapScanner scanner;
     private AlertDialog settingsDialog;
+    private AlertDialog agreementDialog;
     private AlertDialog noticeDialog;
 
     // 自更新（设置页 →「应用更新」）状态机：0 空闲 / 1 检查中 / 2 已发现 / 3 下载中 / 4 已下载
@@ -285,7 +295,7 @@ public class MainActivity extends Activity {
         refresh();
         ui.postDelayed(statusTicker, 1200);
         handleViewIntent(getIntent());
-        ui.postDelayed(() -> showUpdateNotice(false), 700);
+        ui.postDelayed(this::showAgreementNotice, 700);
 
         if (HapScanner.canScanAll(this)) {
             ui.postDelayed(this::startScan, 300);
@@ -616,17 +626,94 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * 更新公告：首次安装 / 升级后首次启动弹出，正文联网取市场清单本应用条目 notes。
-     * 非手动入口：已接受过当前及更高版本则不再自动弹；「同意」进入并记录，「不同意并退出」退出应用。
+     * 协议弹窗（首次安装 / 升级后首次启动）：套协议模板双按钮。
+     * 已同意过当前及更高版本则直接进入更新公告判断；「同意」进入并记录，「不同意并退出」退出应用。
+     */
+    private void showAgreementNotice() {
+        if (isFinishing()) return;
+        final int localVc = selfVersionCode();
+        long agreed = getSharedPreferences(PREFS, MODE_PRIVATE).getLong(KEY_AGREEMENT_VC, 0);
+        if (agreed >= localVc) {
+            showUpdateNotice(false);
+            return;
+        }
+        renderAgreementNotice();
+    }
+
+    /** 协议模板白卡片：标题 + 滚动协议正文 + 绿色「同意」+「不同意并退出」 */
+    private void renderAgreementNotice() {
+        try {
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(20), dp(22), dp(20), dp(20));
+            GradientDrawable cardBg = new GradientDrawable();
+            cardBg.setColor(Color.parseColor("#ffffff"));
+            cardBg.setCornerRadius(dp(18));
+            card.setBackground(cardBg);
+
+            TextView title = text("用户协议和隐私政策概要", 18, "#16171c", true);
+            title.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
+            tp.bottomMargin = dp(14);
+            card.addView(title, tp);
+
+            ScrollView sv = new ScrollView(this);
+            TextView body = text(AGREEMENT_BODY, 14, "#333333", false);
+            body.setLineSpacing(dp(2), 1.2f);
+            sv.addView(body, new ViewGroup.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+            bp.bottomMargin = dp(18);
+            card.addView(sv, bp);
+
+            TextView agree = text("同意", 16, "#ffffff", true);
+            agree.setGravity(Gravity.CENTER);
+            GradientDrawable agreeBg = new GradientDrawable();
+            agreeBg.setColor(Color.parseColor("#2e9e4f"));
+            agreeBg.setCornerRadius(dp(24));
+            agree.setBackground(agreeBg);
+            agree.setPadding(dp(20), dp(13), dp(20), dp(13));
+            agree.setOnClickListener(v -> {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putLong(KEY_AGREEMENT_VC, selfVersionCode()).apply();
+                if (agreementDialog != null && agreementDialog.isShowing()) agreementDialog.dismiss();
+                showUpdateNotice(false);
+            });
+            card.addView(agree, new LinearLayout.LayoutParams(-1, -2));
+
+            TextView refuse = text("不同意并退出", 15, "#16171c", false);
+            refuse.setGravity(Gravity.CENTER);
+            refuse.setPadding(dp(20), dp(12), dp(20), dp(6));
+            refuse.setOnClickListener(v -> exitApp());
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+            rp.topMargin = dp(8);
+            card.addView(refuse, rp);
+
+            agreementDialog = new AlertDialog.Builder(this)
+                    .setView(card)
+                    .setCancelable(false)
+                    .create();
+            agreementDialog.setCanceledOnTouchOutside(false);
+            agreementDialog.setOnKeyListener((d, keyCode, e) -> {
+                if (keyCode == android.view.KeyEvent.KEYCODE_BACK) { exitApp(); return true; }
+                return false;
+            });
+            agreementDialog.show();
+        } catch (Throwable ignored) {
+            // 协议弹窗失败不影响正常使用
+        }
+    }
+
+    /**
+     * 更新公告弹窗：正文联网取市场清单本应用条目 notes，单按钮「知道了」。
      *
-     * @param manual 设置页手动查看：不写接受标记，单主按钮关闭，不提供退出项。
+     * @param manual 设置页手动查看：不写已读标记。
      */
     private void showUpdateNotice(boolean manual) {
         if (isFinishing()) return;
         final int localVc = selfVersionCode();
         if (!manual) {
-            long accepted = getSharedPreferences(PREFS, MODE_PRIVATE).getLong(KEY_NOTICE_VC, 0);
-            if (accepted >= localVc) return;
+            long read = getSharedPreferences(PREFS, MODE_PRIVATE).getLong(KEY_NOTICE_VC, 0);
+            if (read >= localVc) return;
         }
         new Thread(() -> {
             String notes = fetchMarketNotes();
@@ -689,7 +776,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 按协议公告模板自绘白卡片：标题 + 滚动正文 + 绿色主按钮（+ 非手动时的退出文字按钮） */
+    /** 更新公告白卡片：标题 + 滚动正文 + 单按钮「知道了」 */
     private void renderUpdateNotice(String notes, boolean manual) {
         try {
             LinearLayout card = new LinearLayout(this);
@@ -714,43 +801,26 @@ public class MainActivity extends Activity {
             bp.bottomMargin = dp(18);
             card.addView(sv, bp);
 
-            TextView agree = text(manual ? "关闭" : "同意", 16, "#ffffff", true);
-            agree.setGravity(Gravity.CENTER);
-            GradientDrawable agreeBg = new GradientDrawable();
-            agreeBg.setColor(Color.parseColor("#2e9e4f"));
-            agreeBg.setCornerRadius(dp(24));
-            agree.setBackground(agreeBg);
-            agree.setPadding(dp(20), dp(13), dp(20), dp(13));
-            agree.setOnClickListener(v -> {
+            TextView ok = text(manual ? "关闭" : "知道了", 16, "#ffffff", true);
+            ok.setGravity(Gravity.CENTER);
+            GradientDrawable okBg = new GradientDrawable();
+            okBg.setColor(Color.parseColor("#2e9e4f"));
+            okBg.setCornerRadius(dp(24));
+            ok.setBackground(okBg);
+            ok.setPadding(dp(20), dp(13), dp(20), dp(13));
+            ok.setOnClickListener(v -> {
                 if (!manual) {
                     getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                             .putLong(KEY_NOTICE_VC, selfVersionCode()).apply();
                 }
                 if (noticeDialog != null && noticeDialog.isShowing()) noticeDialog.dismiss();
             });
-            card.addView(agree, new LinearLayout.LayoutParams(-1, -2));
-
-            if (!manual) {
-                TextView refuse = text("不同意并退出", 15, "#16171c", false);
-                refuse.setGravity(Gravity.CENTER);
-                refuse.setPadding(dp(20), dp(12), dp(20), dp(6));
-                refuse.setOnClickListener(v -> exitApp());
-                LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
-                rp.topMargin = dp(8);
-                card.addView(refuse, rp);
-            }
+            card.addView(ok, new LinearLayout.LayoutParams(-1, -2));
 
             noticeDialog = new AlertDialog.Builder(this)
                     .setView(card)
-                    .setCancelable(false)
                     .create();
             noticeDialog.setCanceledOnTouchOutside(false);
-            if (!manual) {
-                noticeDialog.setOnKeyListener((d, keyCode, e) -> {
-                    if (keyCode == android.view.KeyEvent.KEYCODE_BACK) { exitApp(); return true; }
-                    return false;
-                });
-            }
             noticeDialog.show();
         } catch (Throwable ignored) {
             // 公告失败不影响正常使用
