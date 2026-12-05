@@ -23,11 +23,13 @@
 
 - **选择 / 扫描 HAP**：手动挑选 `.hap`，扫描本机存储与已授权目录树（Android 11+ 需「所有文件访问权限」），支持文件管理器「打开方式」直接送入。
 - **解析 HAP**：读取 `module.json`，判断模型、兼容级别、主 EntryAbility，生成实例名与摘要，附带文件 SHA-256。
-- **结构化判定**：13 个稳定判定码（`OK` / `NO_ABC` / `ABI_MISSING` / `BYTECODE_UNSUPPORTED` / `HSP_UNSUPPORTED` / `SECURITY_REJECTED` …），每个码对应"等级 + 人话 + 建议动作"，UI 只渲染码，不各写一套文案。
+- **结构化判定**：13 个稳定判定码（`OK` / `NO_ABC` / `ABI_MISSING` / `BYTECODE_UNSUPPORTED` / `HSP_UNSUPPORTED` / `SECURITY_REJECTED` …），每个码对应「等级 + 人话 + 建议动作」，UI 只渲染码，不各写一套文案。
 - **解包装配**：HAP 先解包到私有隔离目录 `arkui-x/ext/<包名-模块-短哈希>/`，运行前同步到引擎默认模块树 `arkui-x/<moduleName>/`；路径越界、压缩炸弹、条目/体积超限一律拒绝并回滚。
 - **运行时探测**：检测方舟引擎 `.so`、Java 适配层、宿主 Activity 是否齐备；缺失时给出精确缺项提示。
-- **自更新**：4 个源并行探测（自建 8083 / GitHub raw / Gitee raw / 局域网），单源 2.5s+4.5s、整体 9s 封顶；弹窗逐源显示 ✓/✗ 与耗时；全源失败回落上次成功清单并标注「缓存」；换源支持「测试该源」；下载支持进度、取消、断点续传，SHA-256 校验通过才拉起安装。
-- **管理与诊断**：卡片列表/分类筛选/搜索排序/长按菜单/详情/删除；运行状态与一键停止；运行日志导出；存储缓存清理；明暗模式；隐私与权限说明。
+- **多源自更新**：4 源并行探测（自建 8081 / GitHub raw / Gitee raw / 局域网），单源 2.5s+4.5s、整体 9s 封顶；弹窗逐源显示 ✓/✗ 与耗时；全源失败回落上次成功清单并标注「缓存」；换源支持「测试该源」；下载支持进度、取消、断点续传，SHA-256 校验通过才拉起安装。
+- **本机操作日志**：环形记录关键交互（启动、协议、公告、导入、扫描、权限、运行/停止、更新、清缓存、切主题、清空日志等），仅写本机私有目录、不联网不上传；弹窗查看 / 清空 / 一键复制到剪贴板，并并入导出运行日志。
+- **协议与公告**：首次启动协议授权双按钮（同意 / 不同意并退出）；更新公告联网同步市场清单 notes，单按钮确认。
+- **管理与诊断**：卡片列表 / 分类筛选 / 搜索排序 / 长按菜单 / 详情 / 删除；运行状态与一键停止；运行日志导出；存储缓存清理；明暗模式；隐私与权限说明。
 - **命令行一键打包**：`aapt2` → `javac` → `d8` → 资源/原生库/assets 拼装 → `zipalign` → `apksigner`，无需 Android Studio。
 - **两种构建形态**：不带运行时（仅解析/解包）；带 ArkUI-X 运行时（可真正渲染 ArkTS 页面）。
 
@@ -35,10 +37,14 @@
 
 | 文档 | 内容 |
 | --- | --- |
+| `docs/10-开发记录.md` | 从初始提交到 1.3.6 的版本迭代脉络、关键决策与缺陷修复台账 |
+| `docs/11-后期方向展望.md` | 竞品缺口盘点、R1–R14 路线方向与分阶段规划、风险约束 |
+| `docs/12-AI开发对话总结.md` | AI 辅助开发的过程分工、关键口径、踩坑记录与交接要点 |
 | `docs/01-需求与验收.md` | 目标、用户、功能清单（FR）、非目标、验收标准（AC） |
 | `docs/02-可行性与立项.md` | 技术可行性、成本排期、风险清单、立项结论 |
 | `docs/03-产品规划与MVP.md` | 主闭环、页面结构、优先级、版本脉络、下一轮规划 |
 | `docs/04-技术方案.md` | 分层架构、运行链路、判定码表、自更新协议、安全方案、构建链 |
+| `docs/05-开发实现.md` | 代码如何变成可安装包、改动范围与代码约定 |
 | `docs/06-测试与质量.md` | 用例矩阵、离线复跑记录、缺陷台账、未执行项 |
 | `docs/07-部署与回滚.md` | 三源拓扑、发布 checklist、三级回滚 |
 | `docs/08-运维与迭代.md` | 巡检、故障处置、备份、版本规则、迭代路线 |
@@ -50,24 +56,27 @@
 
 ```
 ├─ src/com/haprunner/                宿主 Java 源码
-│  ├─ MainActivity.java              主界面、权限申请、进度回调、运行入口、自更新交互
+│  ├─ MainActivity.java              主界面、权限申请、进度回调、运行入口、自更新交互、操作日志包装
+│  ├─ OpLog.java                     本机操作日志环形存储（files/oplog.json，上限 500，新→旧）
 │  ├─ UpdateChecker.java             多源清单探测、缓存、下载与校验
 │  ├─ HapScanner.java               扫描本地存储 / 目录树下的 .hap，URI 树持久化
 │  ├─ HapPackage.java                HAP 解析：模型、兼容判定、主 ability、摘要、校验和
 │  ├─ HapStore.java                  HAP 导入、应用目录存放、列表与删除
 │  ├─ Verdict.java                   判定码 / 等级 / 文案 / 建议的唯一映射源
-│  └─ RuntimeProbe.java              ArkUI-X 运行时齐备性探测与缺项提示
+│  ├─ RuntimeProbe.java              ArkUI-X 运行时齐备性探测与缺项提示
+│  └─ ApkProvider.java               安装包 content:// 提供器
 ├─ host-runtime/com/haprunner/        运行时齐备时一并编入的宿主类
 │  ├─ HapApp.java                    Application 挂载
 │  ├─ HapHostActivity.java           ArkUI-X 宿主 Activity（独立进程 :host）
 │  ├─ HapRuntimeBridge.java           反射桥接引擎路径接口
-│  └─ ModuleSync.java                 外部隔离目录同步到引擎默认模块树
+│  ├─ ModuleSync.java                 外部隔离目录同步到引擎默认模块树
+│  └─ BakedBundleBootstrap.java      内置框架资源自举落盘
 ├─ tools/                            离线检查 CLI（与 Java 判定同序）
 ├─ scripts/                          一键发版、发布巡检、投递脚本
-├─ docs/                             生命周期文档套件（01–09）
+├─ docs/                             生命周期文档套件（01–12）
 ├─ arkuix-template/.arkui-x/         ArkUI-X 工程配置模板
 ├─ res/                              启动图标与 strings
-├─ AndroidManifest.xml               清单：INTERNET / 网络状态 / 存储权限 / 安装包权限
+├─ AndroidManifest.xml               清单：网络 / 存储 / 安装包 / 前台服务权限
 ├─ build.ps1                         命令行打包脚本
 └─ publish.ps1                       生成三份更新清单
 ```
@@ -112,7 +121,7 @@
 | `-Probe` | 只探测运行时，不构建 |
 | `-Minimal` | 精简包（不含运行时） |
 
-产物：`dist\HapRunner-<版本>-arkui-x-min.apk`（当前 79,892,815 B，sha256 `a7096d…f1692`）。
+当前发布产物：`dist\HapRunner-1.3.6-arkui-x-min.apk`，79,901,007 B，sha256 `929db591111e67076cf0781c6f82b96d035b933b4f8ea381278707f4f5d5970e`，apksigner 验签通过。
 
 ## 发布
 
@@ -121,14 +130,14 @@
 pwsh -NoProfile -File scripts\check-release.ps1 -LocalApk dist\<apk>    # 巡检三源
 ```
 
-清单：`latest.json`（GitHub）、`latest-gitee.json`（Gitee）、`publish\latest-server.json`（自建 8083）。
-上线与回滚规则见 `docs/07-部署与回滚.md`。
+清单：`latest.json`（GitHub）、`latest-gitee.json`（Gitee）、`publish\latest-server.json`（自建源）。上线与回滚规则见 `docs/07-部署与回滚.md`。
 
 ## 使用
 
 1. 打开「HAP 运行器」→ 选择 `.hap` 文件（或授权目录后扫描）。
 2. 在「我的应用」卡片列表中点目标 HAP，查看解析摘要与判定。
 3. 点卡片运行：运行时齐备且判定为「可运行」时由 `HapHostActivity` 拉起 ArkTS 页面；否则按判定码提示补齐。
+4. 更多菜单 → 操作日志：查看本机最近记录，可清空或一键复制；运行日志可经系统分享面板导出。
 
 ## 已知限制
 
@@ -141,9 +150,3 @@ pwsh -NoProfile -File scripts\check-release.ps1 -LocalApk dist\<apk>    # 巡检
 ## 关联项目
 
 - [heimayun-music-self](https://github.com/180lisilence/heimayun-music-self)：由本运行器加载的 HarmonyOS 音乐应用示例。
-
-## 截图
-
-![宿主界面](shot_host.png)
-
-![运行器界面](shot_runner.png)
