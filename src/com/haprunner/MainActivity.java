@@ -1272,6 +1272,18 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("操作日志（本机最近 " + all.size() + " 条）")
                 .setMessage(msg)
+                .setNeutralButton("复制", (dlg, w) -> {
+                    if (all.isEmpty()) {
+                        Toast.makeText(this, "暂无操作记录可复制", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    String body = "=== HAP 运行器操作日志 " + selfVersionName() + "(" + selfVersionCode()
+                            + ") ===\n" + OpLog.toText(this);
+                    android.content.ClipboardManager cm =
+                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("操作日志", body));
+                    Toast.makeText(this, "日志已复制到剪贴板", Toast.LENGTH_SHORT).show();
+                })
                 .setNegativeButton("清空", (dlg, w) -> {
                     OpLog.clear(this);
                     opLog("设置", "清空操作日志");
