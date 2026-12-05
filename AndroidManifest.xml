@@ -24,7 +24,9 @@
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false"
         android:requestLegacyExternalStorage="true"
-        android:debuggable="true" android:usesCleartextTraffic="true">
+        android:debuggable="false"
+        android:extractNativeLibs="true"
+        android:networkSecurityConfig="@xml/network_security_config">
 
         <activity
             android:name=".MainActivity"
@@ -50,7 +52,7 @@
              每次运行都重新初始化模块树，避免复用管理进程里已经缓存的上一份模块。 -->
         <activity
             android:name=".HapHostActivity"
-            android:exported="true"
+            android:exported="false"
             android:process=":host"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 

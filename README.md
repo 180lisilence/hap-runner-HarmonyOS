@@ -142,7 +142,7 @@ pwsh -NoProfile -File scripts\check-release.ps1 -LocalApk dist\<apk>    # 巡检
 ## 已知限制
 
 - ArkUI-X 下子组件的 `aboutToAppear` / `onAppear` 不回调，数据加载需放在入口页生命周期并通过 AppStorage 订阅。
-- 明文 HTTP 依赖清单中的 `usesCleartextTraffic="true"`；网络权限必须声明在本宿主清单（HAP 内的权限声明对 Android 无效）。
+- 网络明文仅通过 `networkSecurityConfig` 白名单对已知更新源主机放行，其余域名默认强制 TLS；网络权限必须声明在本宿主清单（HAP 内的权限声明对 Android 无效）。
 - 当前仅验证 arm64-v8a 设备。
 - 旧版 FA（`config.json`）、无 `.abc` 的包、依赖 HSP/多模块的包、字节码版本超范围的包均判为不支持，不做兼容 hack。
 - 兼容性目前只覆盖一台真机（见 `docs/06` 未执行项）。

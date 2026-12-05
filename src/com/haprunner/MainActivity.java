@@ -606,6 +606,18 @@ public class MainActivity extends Activity {
         if (uri == null) {
             return;
         }
+        // 输入校验：只接受 content/file 本地引用，拒绝 http/mailto 等其他 scheme；
+        // file 直链还需文件名以 .hap 结尾，避免被诱导导入任意本地文件。
+        String scheme = uri.getScheme();
+        boolean schemeOk = "content".equals(scheme) || "file".equals(scheme);
+        String seg = uri.getLastPathSegment();
+        boolean typeOk = !"file".equals(scheme) || seg == null
+                || seg.toLowerCase().endsWith(EnginePaths.HAP_EXT);
+        if (!schemeOk || !typeOk) {
+            Log.w(LOG, "view-intent 拒绝非 HAP 输入: scheme=" + scheme + " seg=" + seg);
+            Toast.makeText(this, "仅支持导入 .hap 包", Toast.LENGTH_SHORT).show();
+            return;
+        }
         final Uri u = uri;
         Toast.makeText(this, "正在导入…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
