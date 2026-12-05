@@ -85,6 +85,7 @@ def main():
     base = "%s_%s_%d_%s" % (a.no, pkg, code, ver)
     apk_name = base + ".apk"
     json_name = base + ".json"
+    direct = "http://59.110.105.227:8081/updater/inbox/" + apk_name
 
     side = {
         "name": "HAP 运行器",
@@ -98,6 +99,7 @@ def main():
         "sha256": sha,
         "signer": signer,
         "category": a.category,
+        "direct": direct,
     }
     if a.tags:
         side["tags"] = [t.strip() for t in a.tags.split(",") if t.strip()]
