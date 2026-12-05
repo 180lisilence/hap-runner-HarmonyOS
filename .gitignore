@@ -37,3 +37,7 @@
 
 out/
 dist/*.apk
+
+# ---- 门联专题临时调试截图（可重建，不入库；通用 home/settings/about 截图除外）----
+/analysis/ui-shots/host-couplet*.png
+/analysis/ui-shots/runner-couplet*.png
