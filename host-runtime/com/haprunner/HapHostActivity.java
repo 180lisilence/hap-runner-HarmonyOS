@@ -26,7 +26,7 @@ public class HapHostActivity extends StageActivity {
         String hapPath = getIntent() != null ? getIntent().getStringExtra("hapPath") : null;
         String assetsRelPath = getIntent() != null ? getIntent().getStringExtra("assetsRelPath") : null;
         if (moduleName == null || moduleName.isEmpty()) {
-            moduleName = "entry";
+            moduleName = EnginePaths.ENTRY;
         }
 
         Log.i(TAG, "HapHostActivity.onCreate instanceName=" + instanceName
@@ -39,7 +39,7 @@ public class HapHostActivity extends StageActivity {
         File moduleDir = bundlePath != null ? new File(bundlePath) : null;
         if (moduleDir != null && moduleDir.isDirectory()) {
             moduleDir = ModuleSync.syncToEntry(this, moduleDir, moduleDir.getName());
-            assetsRelPath = "arkui-x/entry";
+            assetsRelPath = EnginePaths.ENTRY_REL;
             Log.i(TAG, "entry 已同步为外部模块: " + moduleDir.getAbsolutePath());
         }
         // 原始 hap 不再作为容器路径注入：目录模式更稳（部分设备上 sdcard 读取会被拒）

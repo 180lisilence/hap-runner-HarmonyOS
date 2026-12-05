@@ -60,6 +60,10 @@ public class MainActivity extends Activity {
 
     /** 市场清单（阿里云 ECS 59.110.105.227:8081）：更新公告正文取本应用条目 notes */
     private static final String MARKET_MANIFEST_URL = "http://59.110.105.227:8081/updater/manifest.json";
+    /** 市场清单拉取：连接超时（毫秒） */
+    private static final int MARKET_CONNECT_TIMEOUT_MS = 3000;
+    /** 市场清单拉取：读取超时（毫秒） */
+    private static final int MARKET_READ_TIMEOUT_MS = 5000;
     /** 已同意用户协议时记录的本机 versionCode；高于此值的新版本会再次提示 */
     private static final String KEY_AGREEMENT_VC = "agreement_accepted_vc";
     /** 已读更新公告时记录的本机 versionCode；高于此值的新版本会再次提示 */
@@ -747,8 +751,8 @@ public class MainActivity extends Activity {
         java.net.HttpURLConnection c = null;
         try {
             c = (java.net.HttpURLConnection) new java.net.URL(MARKET_MANIFEST_URL).openConnection();
-            c.setConnectTimeout(3000);
-            c.setReadTimeout(5000);
+            c.setConnectTimeout(MARKET_CONNECT_TIMEOUT_MS);
+            c.setReadTimeout(MARKET_READ_TIMEOUT_MS);
             c.setInstanceFollowRedirects(true);
             c.setUseCaches(false);
             c.setRequestProperty("User-Agent", "HapRunner-Notice/1");
@@ -2201,7 +2205,7 @@ public class MainActivity extends Activity {
 
     /** 解包缓存根目录：files/arkui-x/ext，每个包一个 key 子目录 */
     private File extRoot() {
-        return new File(new File(getFilesDir(), "arkui-x"), "ext");
+        return new File(new File(getFilesDir(), EnginePaths.ROOT), EnginePaths.EXT);
     }
 
     private void cleanCache() {
@@ -2556,8 +2560,8 @@ public class MainActivity extends Activity {
 
     /** 清理已删除 HAP 遗留的隔离解包目录；当前导入集合之外的 ext 子目录一律移除 */
     private void pruneExtDirs(Set<String> keepKeys) {
-        File arkRoot = new File(getFilesDir(), "arkui-x");
-        File extRoot = new File(arkRoot, "ext");
+        File arkRoot = new File(getFilesDir(), EnginePaths.ROOT);
+        File extRoot = new File(arkRoot, EnginePaths.EXT);
         File[] kids = extRoot.listFiles();
         if (kids != null) {
             for (File k : kids) {
@@ -2775,7 +2779,7 @@ public class MainActivity extends Activity {
             i.putExtra("bundlePath", dir.getAbsolutePath());
             i.putExtra("bundleName", pkg.bundleName);
             i.putExtra("moduleName", pkg.moduleName);
-            i.putExtra("assetsRelPath", "arkui-x/entry");
+            i.putExtra("assetsRelPath", EnginePaths.ENTRY_REL);
             i.putExtra("hapPath", pkg.file != null ? pkg.file.getAbsolutePath() : null);
             // HapHostActivity 跑在独立进程 :host，引擎每次都在新进程里初始化，
             // 因此这里同步完 entry 后直接前台拉起即可加载到刚同步的模块树。
@@ -2904,6 +2908,8 @@ public class MainActivity extends Activity {
     private static final long MAX_SINGLE_SO_BYTES = 100L * 1024 * 1024;
     private static final long MAX_COMPRESSION_RATIO = 100;
     private static final long BOMB_ENTRY_BYTES = 10L * 1024 * 1024;
+    /** 解包/计量 zip 条目的流式复制缓冲区字节数 */
+    private static final int UNPACK_BUFFER = 16384;
     private static final Set<String> ALLOWED_ABI = new HashSet<>(Arrays.asList(
             "arm64-v8a", "armeabi-v7a", "armeabi", "x86_64"));
 
@@ -2921,10 +2927,10 @@ public class MainActivity extends Activity {
             java.util.regex.Pattern.compile("(?:^|/)libs/([^/]+)/(.+\\.so)$");
 
     private File unpack(HapPackage pkg) throws Exception {
-        File root = new File(getFilesDir(), "arkui-x");
+        File root = new File(getFilesDir(), EnginePaths.ROOT);
         // 通用隔离布局：外部 HAP 落在 arkui-x/ext/<包名-模块-短哈希>，
         // 不同包/不同构建各自独立，不覆盖内置基准模块树与其他已导入 HAP。
-        File extRoot = new File(root, "ext");
+        File extRoot = new File(root, EnginePaths.EXT);
         File out = new File(extRoot, pkg.storageKey());
         if (out.exists()) {
             deleteTree(out);
@@ -3043,7 +3049,7 @@ public class MainActivity extends Activity {
     private long measureEntry(ZipFile zip, ZipEntry ze, long limit) throws Exception {
         long total = 0;
         try (InputStream in = zip.getInputStream(ze)) {
-            byte[] buf = new byte[16384];
+            byte[] buf = new byte[UNPACK_BUFFER];
             int n;
             while ((n = in.read(buf)) > 0) {
                 total += n;
@@ -3057,7 +3063,7 @@ public class MainActivity extends Activity {
 
     private void copyEntry(ZipFile zip, ZipEntry ze, File target) throws Exception {
         try (InputStream in = zip.getInputStream(ze); OutputStream os = new FileOutputStream(target)) {
-            byte[] buf = new byte[16384];
+            byte[] buf = new byte[UNPACK_BUFFER];
             int n;
             while ((n = in.read(buf)) > 0) {
                 os.write(buf, 0, n);

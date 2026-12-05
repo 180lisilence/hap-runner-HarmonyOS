@@ -24,13 +24,17 @@ public final class ModuleSync {
 
     private static final String TAG = "HAPRUNNER";
     private static final String MARKER = ".sync_source";
+    /** 目录复制流式缓冲区字节数 */
+    private static final int COPY_BUFFER = 8192;
+    /** 同步标记文件读取缓冲区字节数 */
+    private static final int MARKER_BUFFER = 256;
 
     private ModuleSync() {
     }
 
     public static File syncToEntry(Context ctx, File moduleDir, String key) {
-        File arkRoot = new File(ctx.getFilesDir(), "arkui-x");
-        File entry = new File(arkRoot, "entry");
+        File arkRoot = new File(ctx.getFilesDir(), EnginePaths.ROOT);
+        File entry = new File(arkRoot, EnginePaths.ENTRY);
         if (moduleDir == null || !moduleDir.isDirectory()) {
             return entry;
         }
@@ -38,8 +42,8 @@ public final class ModuleSync {
         // 同来源且 abc 体积一致才跳过复制；不同包/不同构建的 key 不同，必然整树重铺
         // （86MB 级包实测 0.2~0.5s）。
         boolean sameSource = marker.isFile() && key != null && key.equals(readMarker(marker))
-                && sizeOf(new File(entry, "ets/modules.abc")) == sizeOf(new File(moduleDir, "ets/modules.abc"));
-        if (sameSource && new File(entry, "ets/modules.abc").exists()) {
+                && sizeOf(new File(entry, EnginePaths.ABC_REL)) == sizeOf(new File(moduleDir, EnginePaths.ABC_REL));
+        if (sameSource && new File(entry, EnginePaths.ABC_REL).exists()) {
             Log.i(TAG, "entry 已是 " + key + " 的最新内容，跳过复制");
             return entry;
         }
@@ -64,7 +68,7 @@ public final class ModuleSync {
 
     private static String readMarker(File marker) {
         try (InputStream in = new FileInputStream(marker)) {
-            byte[] buf = new byte[256];
+            byte[] buf = new byte[MARKER_BUFFER];
             int n = in.read(buf);
             return n > 0 ? new String(buf, 0, n, "UTF-8").trim() : "";
         } catch (Throwable t) {
@@ -100,7 +104,7 @@ public final class ModuleSync {
         }
         try (InputStream in = new FileInputStream(from);
              OutputStream out = new FileOutputStream(to)) {
-            byte[] buf = new byte[8192];
+            byte[] buf = new byte[COPY_BUFFER];
             int n;
             while ((n = in.read(buf)) > 0) {
                 out.write(buf, 0, n);

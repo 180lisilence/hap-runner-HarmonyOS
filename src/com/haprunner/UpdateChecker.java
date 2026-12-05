@@ -53,6 +53,17 @@ public final class UpdateChecker {
     private static final Pattern CODE_IN_BODY =
             Pattern.compile("versionCode\\s*[=:]\\s*(\\d+)", Pattern.CASE_INSENSITIVE);
 
+    /** 清单检查：连接超时（毫秒） */
+    private static final int CHECK_CONNECT_TIMEOUT_MS = 2500;
+    /** 清单检查：读取超时（毫秒） */
+    private static final int CHECK_READ_TIMEOUT_MS = 4500;
+    /** 安装包下载：连接超时（毫秒） */
+    private static final int DL_CONNECT_TIMEOUT_MS = 6000;
+    /** 安装包下载：读取超时（毫秒） */
+    private static final int DL_READ_TIMEOUT_MS = 20000;
+    /** 下载/校验流式复制缓冲区字节数 */
+    private static final int COPY_BUFFER = 8192;
+
     public interface Progress {
         void onProgress(int percent, long done, long total);
 
@@ -275,8 +286,8 @@ public final class UpdateChecker {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(2500);
-            c.setReadTimeout(4500);
+            c.setConnectTimeout(CHECK_CONNECT_TIMEOUT_MS);
+            c.setReadTimeout(CHECK_READ_TIMEOUT_MS);
             c.setInstanceFollowRedirects(true);
             c.setUseCaches(false);
             c.setRequestProperty("User-Agent", "HapRunner-Update/1");
@@ -436,8 +447,8 @@ public final class UpdateChecker {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(6000);
-            c.setReadTimeout(20000);
+            c.setConnectTimeout(DL_CONNECT_TIMEOUT_MS);
+            c.setReadTimeout(DL_READ_TIMEOUT_MS);
             c.setRequestProperty("User-Agent", "HapRunner-Update/1");
             if (start > 0) c.setRequestProperty("Range", "bytes=" + start + "-");
             int code = c.getResponseCode();
@@ -457,7 +468,7 @@ public final class UpdateChecker {
                 p.onText(append ? "断点续传，从 " + (start / 1024) + " KB 继续" : "开始下载 " + url);
                 try (InputStream in = c.getInputStream();
                      OutputStream os = new FileOutputStream(part, append)) {
-                    byte[] buf = new byte[8192];
+                    byte[] buf = new byte[COPY_BUFFER];
                     int n;
                     int lastPct = -1;
                     while ((n = in.read(buf)) > 0) {
@@ -500,7 +511,7 @@ public final class UpdateChecker {
     static String sha256(File f) throws Exception {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         try (InputStream in = new FileInputStream(f)) {
-            byte[] b = new byte[8192];
+            byte[] b = new byte[COPY_BUFFER];
             int n;
             while ((n = in.read(b)) > 0) md.update(b, 0, n);
         }

@@ -16,6 +16,11 @@ import java.util.zip.ZipFile;
  */
 public class HapPackage {
 
+    /** 解析读取流式缓冲区字节数 */
+    private static final int COPY_BUFFER = 8192;
+    /** 探测 abc 文件头读取字节数 */
+    private static final int HEADER_BYTES = 64;
+
     public String name = "";
     /** 用户可读应用名（解析自 label / string.json）；为空时界面回退到包名末段或文件名 */
     public String appLabel = "";
@@ -29,7 +34,7 @@ public class HapPackage {
     public int versionCode = 0;
     public int minApi = 0;
     public int targetApi = 0;
-    public String moduleName = "entry";
+    public String moduleName = EnginePaths.ENTRY;
     public String mainElement = "-";
     public String pagesProfile = "-";
     public String deviceTypes = "-";
@@ -185,7 +190,7 @@ public class HapPackage {
                     configJson = read(zip.getInputStream(ze));
                 } else if (n.replace('\\', '/').endsWith("element/string.json")) {
                     stringJson = read(zip.getInputStream(ze));
-                } else if (n.endsWith("ets/modules.abc")) {
+                } else if (n.endsWith(EnginePaths.ABC_REL)) {
                     p.abcSize = ze.getSize();
                     p.abcInfo = probeAbc(zip.getInputStream(ze));
                     p.abcVersion = p.abcInfo;
@@ -245,7 +250,7 @@ public class HapPackage {
                 buildMode = app.optString("buildMode", "-");
             }
             if (mod != null) {
-                moduleName = mod.optString("name", "entry");
+                moduleName = mod.optString("name", EnginePaths.ENTRY);
                 moduleType = mod.optString("type", "-");
                 if (labelRef.isEmpty()) {
                     labelRef = mod.optString("label", "");
@@ -309,7 +314,7 @@ public class HapPackage {
                 targetApi = app.optInt("targetAPIVersion", minApi);
             }
             if (mod != null) {
-                moduleName = mod.optString("name", "entry");
+                moduleName = mod.optString("name", EnginePaths.ENTRY);
                 mainElement = mod.optString("mainAbility", "-");
                 org.json.JSONArray dev = mod.optJSONArray("deviceType");
                 deviceTypes = dev != null ? dev.toString() : "-";
@@ -500,7 +505,7 @@ public class HapPackage {
 
     private static String read(InputStream in) throws Exception {
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
+        byte[] buf = new byte[COPY_BUFFER];
         int n;
         while ((n = in.read(buf)) > 0) {
             bos.write(buf, 0, n);
@@ -511,7 +516,7 @@ public class HapPackage {
 
     private static String probeAbc(InputStream in) {
         try {
-            byte[] head = new byte[64];
+            byte[] head = new byte[HEADER_BYTES];
             int n = in.read(head);
             in.close();
             if (n <= 0) {
@@ -541,7 +546,7 @@ public class HapPackage {
     public static String sha256(File f) throws Exception {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         try (InputStream in = new java.io.FileInputStream(f)) {
-            byte[] buf = new byte[8192];
+            byte[] buf = new byte[COPY_BUFFER];
             int n;
             while ((n = in.read(buf)) > 0) {
                 md.update(buf, 0, n);

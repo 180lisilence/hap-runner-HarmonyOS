@@ -25,9 +25,11 @@ import java.io.OutputStream;
 public final class BakedBundleBootstrap {
 
     private static final String TAG = "HAPRUNNER";
-    private static final String ASSET_ROOT = "arkui-x";
+    private static final String ASSET_ROOT = EnginePaths.ROOT;
     private static final String SYSTEM_RES = "systemres";
-    private static final String ABC_REL = "ets/modules.abc";
+    private static final String ABC_REL = EnginePaths.ABC_REL;
+    /** 内置模块树复制流式缓冲区字节数 */
+    private static final int COPY_BUFFER = 16384;
 
     private BakedBundleBootstrap() {
     }
@@ -93,7 +95,7 @@ public final class BakedBundleBootstrap {
                 }
                 try (InputStream in = am.open(childAsset);
                      OutputStream os = new FileOutputStream(target)) {
-                    byte[] buf = new byte[16384];
+                    byte[] buf = new byte[COPY_BUFFER];
                     int n;
                     while ((n = in.read(buf)) > 0) {
                         os.write(buf, 0, n);

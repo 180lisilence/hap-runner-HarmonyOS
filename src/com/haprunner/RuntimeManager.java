@@ -29,6 +29,12 @@ public final class RuntimeManager {
 
     private static final String TAG = "HAPRUNNER";
     private static final String MARKER = "runtime.info";
+    /** 运行时包下载：连接超时（毫秒） */
+    private static final int CONNECT_TIMEOUT_MS = 10000;
+    /** 运行时包下载：读取超时（毫秒） */
+    private static final int READ_TIMEOUT_MS = 30000;
+    /** 下载/解包流式复制缓冲区字节数 */
+    private static final int COPY_BUFFER = 16384;
 
     /** 随 APK 内置打包的运行时版本（与 ArkUI-X SDK 26.0.0.105 对齐） */
     public static final String BUNDLED_VERSION = "26.0.0.105";
@@ -142,8 +148,8 @@ public final class RuntimeManager {
                 String url = repoBase + "/runtimes/" + v + ".zip";
                 Log.i(TAG, "runtime download: " + url);
                 HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
-                conn.setConnectTimeout(10000);
-                conn.setReadTimeout(30000);
+                conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+                conn.setReadTimeout(READ_TIMEOUT_MS);
                 conn.setInstanceFollowRedirects(true);
                 int code = conn.getResponseCode();
                 if (code != HttpURLConnection.HTTP_OK) {
@@ -153,7 +159,7 @@ public final class RuntimeManager {
                 long len = conn.getContentLengthLong();
                 try (InputStream in = conn.getInputStream();
                      FileOutputStream os = new FileOutputStream(tmp)) {
-                    byte[] buf = new byte[16384];
+                    byte[] buf = new byte[COPY_BUFFER];
                     long total = 0;
                     int n;
                     while ((n = in.read(buf)) > 0) {
@@ -199,7 +205,7 @@ public final class RuntimeManager {
                     parent.mkdirs();
                 }
                 try (InputStream in = z.getInputStream(e); FileOutputStream os = new FileOutputStream(out)) {
-                    byte[] buf = new byte[16384];
+                    byte[] buf = new byte[COPY_BUFFER];
                     int m;
                     while ((m = in.read(buf)) > 0) {
                         os.write(buf, 0, m);

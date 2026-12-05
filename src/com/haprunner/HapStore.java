@@ -19,6 +19,11 @@ import java.util.List;
  */
 public class HapStore {
 
+    /** HAP 文件扩展名 */
+    private static final String HAP_EXT = EnginePaths.HAP_EXT;
+    /** 复制流式缓冲区字节数 */
+    private static final int COPY_BUFFER = 16384;
+
     private final Context ctx;
     private final File dir;
 
@@ -49,10 +54,10 @@ public class HapStore {
             name = uri.getLastPathSegment();
         }
         if (name == null) {
-            name = "unknown.hap";
+            name = "unknown" + HAP_EXT;
         }
-        if (!name.toLowerCase().endsWith(".hap")) {
-            name = name + ".hap";
+        if (!name.toLowerCase().endsWith(HAP_EXT)) {
+            name = name + HAP_EXT;
         }
         return name.replaceAll("[^A-Za-z0-9._\\u4e00-\\u9fa5-]", "_");
     }
@@ -62,7 +67,7 @@ public class HapStore {
         File out = new File(dir, name);
         int i = 1;
         while (out.exists()) {
-            out = new File(dir, name.replace(".hap", "_" + i + ".hap"));
+            out = new File(dir, name.replace(HAP_EXT, "_" + i + HAP_EXT));
             i++;
         }
         InputStream src;
@@ -75,7 +80,7 @@ public class HapStore {
             if (in == null) {
                 throw new IllegalStateException("无法读取文件");
             }
-            byte[] buf = new byte[16384];
+            byte[] buf = new byte[COPY_BUFFER];
             int n;
             while ((n = in.read(buf)) > 0) {
                 os.write(buf, 0, n);
@@ -88,11 +93,11 @@ public class HapStore {
         File out = new File(dir, src.getName());
         int i = 1;
         while (out.exists()) {
-            out = new File(dir, src.getName().replace(".hap", "_" + i + ".hap"));
+            out = new File(dir, src.getName().replace(HAP_EXT, "_" + i + HAP_EXT));
             i++;
         }
         try (InputStream in = new java.io.FileInputStream(src); OutputStream os = new FileOutputStream(out)) {
-            byte[] buf = new byte[16384];
+            byte[] buf = new byte[COPY_BUFFER];
             int n;
             while ((n = in.read(buf)) > 0) {
                 os.write(buf, 0, n);
@@ -102,7 +107,7 @@ public class HapStore {
     }
 
     public List<File> list() {
-        File[] files = dir.listFiles((d, n) -> n.toLowerCase().endsWith(".hap"));
+        File[] files = dir.listFiles((d, n) -> n.toLowerCase().endsWith(HAP_EXT));
         List<File> out = new ArrayList<>();
         if (files != null) {
             out.addAll(Arrays.asList(files));

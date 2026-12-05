@@ -226,7 +226,7 @@ public class HapScanner {
             visited++;
             if (f.isDirectory()) {
                 walk(f, out, seen, depth + 1, l);
-            } else if (n.toLowerCase().endsWith(".hap")) {
+            } else if (n.toLowerCase().endsWith(EnginePaths.HAP_EXT)) {
                 String path = f.getAbsolutePath();
                 String key = path;
                 if (seen.add(key)) {
@@ -257,7 +257,7 @@ public class HapScanner {
                     String name = c.getString(1);
                     long size = c.getLong(2);
                     String path = c.getString(3);
-                    if (name == null || !name.toLowerCase().endsWith(".hap")) {
+                    if (name == null || !name.toLowerCase().endsWith(EnginePaths.HAP_EXT)) {
                         continue;
                     }
                     String key = (path != null ? path : "media:" + name);
@@ -335,7 +335,7 @@ public class HapScanner {
                 long size = c.isNull(3) ? 0 : c.getLong(3);
                 if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
                     walkTree(tree, id, prefix + name + "/", out, seen, depth + 1);
-                } else if (name != null && name.toLowerCase().endsWith(".hap")) {
+                } else if (name != null && name.toLowerCase().endsWith(EnginePaths.HAP_EXT)) {
                     Uri doc = DocumentsContract.buildDocumentUriUsingTree(tree, id);
                     if (seen.add(doc.toString())) {
                         HapRef r = new HapRef(name, prefix + name, size);

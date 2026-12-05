@@ -62,11 +62,11 @@ public class HapRuntimeBridge {
             Log.e(TAG, "applyExternalModule: delegate 不可用，跳过路径注入");
             return false;
         }
-        String mod = moduleName != null && !moduleName.isEmpty() ? moduleName : "entry";
+        String mod = moduleName != null && !moduleName.isEmpty() ? moduleName : EnginePaths.ENTRY;
         try {
-            File arkRoot = new File(ctx.getFilesDir(), "arkui-x");
+            File arkRoot = new File(ctx.getFilesDir(), EnginePaths.ROOT);
             String rel = assetsRelPath != null && !assetsRelPath.isEmpty()
-                    ? assetsRelPath : "arkui-x/ext";
+                    ? assetsRelPath : EnginePaths.EXT_REL;
             Log.i(TAG, "applyExternalModule arkRoot=" + arkRoot.getAbsolutePath()
                     + " moduleDir=" + (moduleDir != null ? moduleDir.getAbsolutePath() : "null")
                     + " module=" + mod
@@ -92,7 +92,7 @@ public class HapRuntimeBridge {
 
             // 解绑内置模块绑定：把外部模块主动登记进原生模块注册表（预加载 + 加载），
             // 模块名与 abc 相对路径均来自所选 HAP，不再只认内置基准模块树。
-            String abcRel = "./ets/modules.abc";
+            String abcRel = EnginePaths.ABC_REGISTRY_PATH;
             try {
                 StageApplication.preloadEtsModule(mod, abcRel);
                 StageApplicationDelegate.loadModule(mod, abcRel);

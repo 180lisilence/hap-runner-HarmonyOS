@@ -23,6 +23,8 @@ public final class OpLog {
     private static final String FILE = "oplog.json";
     /** 环形上限：超出后丢弃最旧的记录 */
     private static final int MAX = 500;
+    /** 读取旧日志文件的字节上限 */
+    private static final int READ_CAP_BYTES = 256 * 1024;
     private static final Object LOCK = new Object();
 
     public static final class Entry {
@@ -101,7 +103,7 @@ public final class OpLog {
                 return out;
             }
             try {
-                byte[] buf = new byte[(int) Math.min(f.length(), 256 * 1024)];
+                byte[] buf = new byte[(int) Math.min(f.length(), READ_CAP_BYTES)];
                 FileInputStream in = new FileInputStream(f);
                 int n = in.read(buf);
                 in.close();
