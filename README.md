@@ -4,7 +4,7 @@
 > 一个 Android 侧宿主：在安卓手机上选择、解析、解包并运行 HarmonyOS 的 `.hap` 应用，页面经 ArkUI-X 运行时渲染。
 
 - 包名：`com.haprunner`
-- 版本：`1.3.6`（versionCode 26）
+- 版本：`1.3.7`（versionCode 27）
 - 兼容：minSdk 21 / targetSdk 31，arm64-v8a
 - 定位：通用容器，APK 不内置任何示例 HAP 模块；装什么跑什么
 
@@ -121,7 +121,7 @@
 | `-Probe` | 只探测运行时，不构建 |
 | `-Minimal` | 精简包（不含运行时） |
 
-当前发布产物：`dist\HapRunner-1.3.6-arkui-x-min.apk`，79,901,007 B，sha256 `929db591111e67076cf0781c6f82b96d035b933b4f8ea381278707f4f5d5970e`，apksigner 验签通过。
+当前发布产物：`dist\HapRunner-1.3.7-arkui-x-min.apk`，79,901,088 B，sha256 `89427ad60aab9db1c84aa5187b93c9952a03bcd782571d8eb5f46e425d363ac9`，apksigner 验签通过。
 
 ## 发布
 

@@ -127,6 +127,12 @@ public class MainActivity extends Activity {
 
     private LinearLayout chipsBox;
     private EditText searchBox;
+    /** 顶部「所有文件访问权限」警示条：授权状态变化时可整体重建/移除 */
+    private LinearLayout permissionBanner;
+    /** 根布局，供权限警示条按授权状态动态插入/移除 */
+    private LinearLayout rootBox;
+    /** 上次回到前台时是否可扫描整机，用于检测权限由否→是并自动重扫 */
+    private boolean lastCanScan;
 
     /** 当前版本卡片容器（抽屉里"该用哪一份"的显式出口） */
     private LinearLayout curBox;
@@ -174,6 +180,7 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(16), dp(16), dp(16), dp(28));
+        rootBox = root;
         scroll.addView(root, new ViewGroup.LayoutParams(-1, -2));
         shell.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
 
@@ -185,38 +192,13 @@ public class MainActivity extends Activity {
         header.addView(iconBtn(isDarkTheme() ? ICON_SUN : ICON_MOON, "明暗模式", () -> toggleTheme()));
         header.addView(iconBtn(ICON_WEB, "打开官网", () -> openOfficialSite()));
         header.addView(iconBtn(ICON_SEARCH, "搜索应用", () -> toggleSearch()));
+        header.addView(iconBtn(ICON_REFRESH, "刷新状态与列表", this::manualRefresh));
         header.addView(iconBtn(ICON_MORE, "更多", () -> showMoreMenu()));
         root.addView(header);
 
         // 真机实测：Android 11+ 不给「所有文件访问权限」时，Download 里的 .hap 一个都扫不到，
         // 但界面上原本没有任何说明，用户会以为扫描坏了。做成带警示图标的全局 Banner，右侧直接去授权。
-        if (Build.VERSION.SDK_INT >= 30 && !HapScanner.canScanAll(this)) {
-            LinearLayout bar = new LinearLayout(this);
-            bar.setOrientation(LinearLayout.HORIZONTAL);
-            bar.setGravity(Gravity.CENTER_VERTICAL);
-            GradientDrawable bgb = new GradientDrawable();
-            bgb.setColor(Color.parseColor(bannerBg));
-            bgb.setCornerRadius(dp(12));
-            bgb.setStroke(dp(1), Color.parseColor(bannerBorder));
-            bar.setBackground(bgb);
-            bar.setPadding(dp(12), dp(10), dp(12), dp(10));
-            TextView warnIcon = text("⚠", 15, bannerFg, true);
-            warnIcon.setPadding(0, 0, dp(10), 0);
-            bar.addView(warnIcon);
-            TextView t = text("未开启「所有文件访问权限」，只能看到已导入的包；开启后可扫描整机 .hap", 12, bannerFg, false);
-            bar.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
-            TextView go = text("去授权", 12, bg, true);
-            GradientDrawable gob = new GradientDrawable();
-            gob.setColor(Color.parseColor(bannerFg));
-            gob.setCornerRadius(dp(14));
-            go.setBackground(gob);
-            go.setPadding(dp(12), dp(6), dp(12), dp(6));
-            go.setOnClickListener(v -> requestAllFilesAccess());
-            bar.addView(go);
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
-            blp.topMargin = dp(10);
-            root.addView(bar, blp);
-        }
+        renderPermissionBanner();
 
         // 搜索框：默认收起，点标题栏放大镜展开
         EditText search = new EditText(this);
@@ -295,6 +277,7 @@ public class MainActivity extends Activity {
 
         setContentView(shell);
         sortMode = getSharedPreferences(PREFS, MODE_PRIVATE).getString("sort_mode", "version");
+        lastCanScan = HapScanner.canScanAll(this);
         installCrashLogger();
         opLog("启动", "应用启动 " + selfVersionName() + "(" + selfVersionCode() + ")");
         startHapsWatcher();
@@ -319,6 +302,62 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 按当前授权状态重建/移除顶部权限警示条；从系统设置授权回来或点刷新时调用 */
+    private void renderPermissionBanner() {
+        if (rootBox == null) {
+            return;
+        }
+        if (permissionBanner != null) {
+            rootBox.removeView(permissionBanner);
+            permissionBanner = null;
+        }
+        boolean need = Build.VERSION.SDK_INT >= 30 && !HapScanner.canScanAll(this);
+        if (!need) {
+            return;
+        }
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable bgb = new GradientDrawable();
+        bgb.setColor(Color.parseColor(bannerBg));
+        bgb.setCornerRadius(dp(12));
+        bgb.setStroke(dp(1), Color.parseColor(bannerBorder));
+        bar.setBackground(bgb);
+        bar.setPadding(dp(12), dp(10), dp(12), dp(10));
+        TextView warnIcon = text("⚠", 15, bannerFg, true);
+        warnIcon.setPadding(0, 0, dp(10), 0);
+        bar.addView(warnIcon);
+        TextView t = text("未开启「所有文件访问权限」，只能看到已导入的包；开启后可扫描整机 .hap", 12, bannerFg, false);
+        bar.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView go = text("去授权", 12, bg, true);
+        GradientDrawable gob = new GradientDrawable();
+        gob.setColor(Color.parseColor(bannerFg));
+        gob.setCornerRadius(dp(14));
+        go.setBackground(gob);
+        go.setPadding(dp(12), dp(6), dp(12), dp(6));
+        go.setOnClickListener(v -> requestAllFilesAccess());
+        bar.addView(go);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
+        blp.topMargin = dp(10);
+        rootBox.addView(bar, 1);
+        permissionBanner = bar;
+    }
+
+    /** 标题栏刷新按钮：重探权限/环境状态并刷新列表；可扫描整机时重新扫描本机 */
+    private void manualRefresh() {
+        opLog("刷新", "手动刷新状态与列表");
+        renderPermissionBanner();
+        if (statusView != null) {
+            statusView.setText(runtimeLine());
+            statusView.setTextColor(Color.parseColor(RuntimeProbe.isReady() ? ok : warn));
+        }
+        refresh();
+        if (HapScanner.canScanAll(this)) {
+            startScan();
+        }
+        Toast.makeText(this, "已刷新", Toast.LENGTH_SHORT).show();
+    }
+
     private void requestAllFilesAccess() {
         if (Build.VERSION.SDK_INT >= 30) {
             opLog("权限", "跳转「所有文件访问权限」设置页");
@@ -341,6 +380,12 @@ public class MainActivity extends Activity {
             boolean granted = grantResults != null && grantResults.length > 0
                     && grantResults[0] == PackageManager.PERMISSION_GRANTED;
             opLog("权限", granted ? "存储读取权限已授予" : "存储读取权限被拒绝");
+            lastCanScan = HapScanner.canScanAll(this);
+            renderPermissionBanner();
+            if (statusView != null) {
+                statusView.setText(runtimeLine());
+                statusView.setTextColor(Color.parseColor(RuntimeProbe.isReady() ? ok : warn));
+            }
             startScan();
         }
     }
@@ -879,11 +924,20 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        // 从系统设置授权页回来时权限状态可能已变：重探一次，同步警示条与状态行
+        boolean nowCan = HapScanner.canScanAll(this);
+        renderPermissionBanner();
         if (statusView != null) {
             statusView.setText(runtimeLine());
+            statusView.setTextColor(Color.parseColor(RuntimeProbe.isReady() ? ok : warn));
         }
-        // 后台期间抽屉被写入（自动下载或外部投放）时，回到前台补一次刷新
-        if (dirty && !isFinishing()) {
+        // 权限由否→是：刚授权成功，自动补一次整机扫描并刷新列表
+        if (nowCan && !lastCanScan) {
+            startScan();
+        }
+        lastCanScan = nowCan;
+        // 后台期间抽屉被写入（自动下载或外部投放），或授权状态变化后，回到前台补一次刷新
+        if (!isFinishing()) {
             dirty = false;
             refresh();
         }
@@ -925,18 +979,17 @@ public class MainActivity extends Activity {
         if (!RuntimeProbe.isReady()) {
             return "运行环境：未就绪，只能查看和解包";
         }
-        // 真机验证：未授权存储权限时仍能运行已导入的包，但扫不到整机文件，需明确告知
-        boolean canRead = checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
-                == android.content.pm.PackageManager.PERMISSION_GRANTED;
-        if (!canRead) {
-            return "环境已就绪；未授权存储权限，只能运行已导入的包，⋮ → 存储权限 可开启整机扫描";
+        // 真机验证：未授权存储权限时仍能运行已导入的包，但扫不到整机文件，需明确告知。
+        // 判定口径与 HapScanner.canScanAll 保持一致：11+ 看「所有文件访问」，10- 看读取权限。
+        if (!HapScanner.canScanAll(this)) {
+            return "环境已就绪；未授权整机存储权限，只能运行已导入的包，点右上角刷新或 ⋮ → 存储权限 可开启扫描";
         }
         return "运行环境：已就绪，可以打开应用";
     }
 
     // ------------------------------------------------------------- 首页顶部 / 分类 / 菜单
 
-    private static final int ICON_SUN = 0, ICON_MOON = 1, ICON_WEB = 2, ICON_SEARCH = 3, ICON_MORE = 4;
+    private static final int ICON_SUN = 0, ICON_MOON = 1, ICON_WEB = 2, ICON_SEARCH = 3, ICON_MORE = 4, ICON_REFRESH = 5;
 
     /** 自绘单色图标：不用 emoji，避免彩色字形和整体配色打架 */
     private class GlyphView extends View {
@@ -988,6 +1041,16 @@ public class MainActivity extends Activity {
                     c.drawCircle(cx - r * 0.12f, cy - r * 0.12f, r * 0.56f, p);
                     c.drawLine(cx + r * 0.28f, cy + r * 0.28f, cx + r * 0.82f, cy + r * 0.82f, p);
                     break;
+                case ICON_REFRESH: {
+                    RectF rf = new RectF(cx - r, cy - r, cx + r, cy + r);
+                    c.drawArc(rf, -50, 300, false, p);
+                    double ra = Math.toRadians(-50);
+                    float ax = (float) (cx + r * Math.cos(ra));
+                    float ay = (float) (cy + r * Math.sin(ra));
+                    c.drawLine(ax, ay, ax - dp(6), ay - dp(1), p);
+                    c.drawLine(ax, ay, ax - dp(1), ay - dp(6), p);
+                    break;
+                }
                 default: {
                     Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
                     fill.setColor(color);
