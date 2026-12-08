@@ -1063,13 +1063,18 @@ public class MainActivity extends Activity {
                     c.drawLine(cx + r * 0.28f, cy + r * 0.28f, cx + r * 0.82f, cy + r * 0.82f, p);
                     break;
                 case ICON_REFRESH: {
-                    RectF rf = new RectF(cx - r, cy - r, cx + r, cy + r);
-                    c.drawArc(rf, -50, 300, false, p);
-                    double ra = Math.toRadians(-50);
-                    float ax = (float) (cx + r * Math.cos(ra));
-                    float ay = (float) (cy + r * Math.sin(ra));
-                    c.drawLine(ax, ay, ax - dp(6), ay - dp(1), p);
-                    c.drawLine(ax, ay, ax - dp(1), ay - dp(6), p);
+                    // 标准循环刷新：上下两段弧 + 两端实心箭头，顺时针为正方向
+                    Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    fill.setColor(color);
+                    fill.setStyle(Paint.Style.FILL);
+                    float rr = r * 0.92f;
+                    RectF ring = new RectF(cx - rr, cy - rr, cx + rr, cy + rr);
+                    // 上弧：左下(200°) 经顶部到右下(340°)，顺时针
+                    c.drawArc(ring, 200, 140, false, p);
+                    // 下弧：右下(20°) 经底部到左下(160°)，顺时针
+                    c.drawArc(ring, 20, 140, false, p);
+                    drawArrowHead(c, cx, cy, rr, 340, fill);
+                    drawArrowHead(c, cx, cy, rr, 160, fill);
                     break;
                 }
                 default: {
@@ -1082,6 +1087,26 @@ public class MainActivity extends Activity {
                     break;
                 }
             }
+        }
+
+        /** 在圆周 θ 端点画实心三角箭头，指向顺时针切线方向（θ：0° 右、90° 下，顺时针） */
+        private void drawArrowHead(Canvas c, float cx, float cy, float rr,
+                                   float thetaDeg, Paint fill) {
+            double th = Math.toRadians(thetaDeg);
+            float px = (float) (cx + rr * Math.cos(th));
+            float py = (float) (cy + rr * Math.sin(th));
+            float tx = (float) (-Math.sin(th));
+            float ty = (float) (Math.cos(th));
+            float nx = (float) Math.cos(th);
+            float ny = (float) Math.sin(th);
+            float L = dp(5.5f);
+            float W = dp(3.4f);
+            Path ap = new Path();
+            ap.moveTo(px + tx * L, py + ty * L);
+            ap.lineTo(px - tx * L * 0.5f + nx * W, py - ty * L * 0.5f + ny * W);
+            ap.lineTo(px - tx * L * 0.5f - nx * W, py - ty * L * 0.5f - ny * W);
+            ap.close();
+            c.drawPath(ap, fill);
         }
     }
 
