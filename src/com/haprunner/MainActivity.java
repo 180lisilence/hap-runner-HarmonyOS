@@ -133,6 +133,13 @@ public class MainActivity extends Activity {
     private LinearLayout rootBox;
     /** 上次回到前台时是否可扫描整机，用于检测权限由否→是并自动重扫 */
     private boolean lastCanScan;
+    /** 扫描结果分区是否处于收起态；收起只隐藏卡片列表，标题栏保留并可再展开 */
+    private boolean scanCollapsed;
+    /** 最近一次扫描到的待处理包，供收起/展开切换时重渲染，不必重新扫盘 */
+    private final List<HapScanner.HapRef> lastFoundRefs = new ArrayList<>();
+    /** 扫描防重入：连点刷新/扫描只跑一个扫描线程，避免叠加重复扫盘 */
+    private final java.util.concurrent.atomic.AtomicBoolean scanning =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
 
     /** 当前版本卡片容器（抽屉里"该用哪一份"的显式出口） */
     private LinearLayout curBox;
@@ -343,7 +350,7 @@ public class MainActivity extends Activity {
         permissionBanner = bar;
     }
 
-    /** 标题栏刷新按钮：重探权限/环境状态并刷新列表；可扫描整机时重新扫描本机 */
+    /** 标题栏刷新按钮：重探权限/环境状态、刷新已导入列表并重新扫描本机 */
     private void manualRefresh() {
         opLog("刷新", "手动刷新状态与列表");
         renderPermissionBanner();
@@ -352,10 +359,9 @@ public class MainActivity extends Activity {
             statusView.setTextColor(Color.parseColor(RuntimeProbe.isReady() ? ok : warn));
         }
         refresh();
-        if (HapScanner.canScanAll(this)) {
-            startScan();
-        }
-        Toast.makeText(this, "已刷新", Toast.LENGTH_SHORT).show();
+        // 未授权整机时也扫可访问的部分目录；startScan 内部有防重入与未授权提示
+        startScan();
+        Toast.makeText(this, "已刷新，正在扫描本机", Toast.LENGTH_SHORT).show();
     }
 
     private void requestAllFilesAccess() {
@@ -402,42 +408,50 @@ public class MainActivity extends Activity {
         if (scanStatus == null) {
             return;
         }
+        if (!scanning.compareAndSet(false, true)) {
+            scanStatus.setText("正在扫描…");
+            return;
+        }
         if (!HapScanner.canScanAll(this)) {
             scanStatus.setText("未授予完整存储权限，只扫描了部分目录");
         } else {
             scanStatus.setText("扫描中…");
         }
         new Thread(() -> {
-            List<HapScanner.HapRef> refs = scanner.scan(new HapScanner.Listener() {
-                @Override
-                public void onProgress(String msg) {
-                    ui.post(() -> {
-                        if (scanStatus != null) {
-                            scanStatus.setText(msg);
-                        }
-                    });
-                }
+            try {
+                List<HapScanner.HapRef> refs = scanner.scan(new HapScanner.Listener() {
+                    @Override
+                    public void onProgress(String msg) {
+                        ui.post(() -> {
+                            if (scanStatus != null) {
+                                scanStatus.setText(msg);
+                            }
+                        });
+                    }
 
-                @Override
-                public void onFound(List<HapScanner.HapRef> r) {
-                    ui.post(() -> renderFound(r));
-                }
+                    @Override
+                    public void onFound(List<HapScanner.HapRef> r) {
+                        ui.post(() -> renderFound(r));
+                    }
 
-                @Override
-                public void onPartial(List<HapScanner.HapRef> r, String msg) {
-                    ui.post(() -> {
-                        if (scanStatus != null) {
-                            scanStatus.setText(msg);
-                        }
-                        if (r != null && !r.isEmpty()) {
-                            renderFound(r);
-                        }
-                    });
+                    @Override
+                    public void onPartial(List<HapScanner.HapRef> r, String msg) {
+                        ui.post(() -> {
+                            if (scanStatus != null) {
+                                scanStatus.setText(msg);
+                            }
+                            if (r != null && !r.isEmpty()) {
+                                renderFound(r);
+                            }
+                        });
+                    }
+                });
+                Log.i(LOG, "scan found " + refs.size());
+                for (HapScanner.HapRef r : refs) {
+                    Log.i(LOG, "scan: " + r.path + "  " + r.size + "B");
                 }
-            });
-            Log.i(LOG, "scan found " + refs.size());
-            for (HapScanner.HapRef r : refs) {
-                Log.i(LOG, "scan: " + r.path + "  " + r.size + "B");
+            } finally {
+                scanning.set(false);
             }
         }).start();
     }
@@ -446,6 +460,11 @@ public class MainActivity extends Activity {
         if (foundBox == null) {
             return;
         }
+        lastFoundRefs.clear();
+        if (refs == null) {
+            refs = new ArrayList<>();
+        }
+        lastFoundRefs.addAll(refs);
         foundBox.removeAllViews();
         // 去重：同一文件可能同时被目录遍历与 MediaStore 命中。先按绝对路径/URI 归一，
         // 再对已落地文件按指纹去重；指纹相同视为同一份包，只保留第一条，避免两张一模一样的卡片。
@@ -480,23 +499,25 @@ public class MainActivity extends Activity {
             foundBox.addView(empty);
             return;
         }
-        // 我的应用在上、扫描结果在下，这里给扫描结果一个明确的分区标题，并允许收起
+        // 我的应用在上、扫描结果在下，这里给扫描结果一个明确的分区标题，并允许收起/展开
         LinearLayout title = new LinearLayout(this);
         title.setOrientation(LinearLayout.HORIZONTAL);
         title.setGravity(Gravity.CENTER_VERTICAL);
         title.setPadding(0, dp(14), 0, dp(2));
         title.addView(text("扫描结果（" + dedup.size() + "）", 13, sub, true),
                 new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView fold = text("收起", 12, accent, true);
+        TextView fold = text(scanCollapsed ? "展开" : "收起", 12, accent, true);
         fold.setPadding(dp(10), dp(4), dp(2), dp(4));
         fold.setOnClickListener(v -> {
-            foundBox.removeAllViews();
-            if (scanStatus != null) {
-                scanStatus.setText("已收起扫描结果，可点 ⋮ → 扫描本机 重新扫描");
-            }
+            scanCollapsed = !scanCollapsed;
+            renderFound(lastFoundRefs);
         });
         title.addView(fold);
         foundBox.addView(title);
+        if (scanCollapsed) {
+            foundBox.addView(text("已收起扫描结果，点右侧「展开」查看待处理包", 11, sub, false));
+            return;
+        }
         int limit = Math.min(dedup.size(), 50);
         for (int i = 0; i < limit; i++) {
             foundBox.addView(foundRow(dedup.get(i)));
