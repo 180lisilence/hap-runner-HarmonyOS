@@ -82,6 +82,7 @@ public class HapScanner {
         this.listenerRef = listener;
         this.startedAt = start;
 
+        try {
         if (canScanAll(ctx)) {
             for (File vol : volumes()) {
                 Log.i(LOG, "scan volume: " + vol.getAbsolutePath());
@@ -126,6 +127,9 @@ public class HapScanner {
                     + (truncated ? "（已达时间上限，结果可能不全）" : ""));
             Log.i(LOG, "scan done: found=" + out.size() + " visited=" + visited + " nullDirs=" + nullDirs
                     + " cost=" + cost + "ms truncated=" + truncated);
+        }
+        } catch (Throwable t) {
+            Log.e(LOG, "scan partial failure: " + t.getMessage(), t);
         }
         return out;
     }
@@ -224,7 +228,13 @@ public class HapScanner {
                 continue;
             }
             visited++;
-            if (f.isDirectory()) {
+            boolean isDir;
+            try {
+                isDir = f.isDirectory();
+            } catch (Throwable t) {
+                continue;
+            }
+            if (isDir) {
                 walk(f, out, seen, depth + 1, l);
             } else if (n.toLowerCase().endsWith(EnginePaths.HAP_EXT)) {
                 String path = f.getAbsolutePath();

@@ -144,15 +144,17 @@ public final class RuntimeManager {
             File dir = new File(root(), v);
             dir.mkdirs();
             File tmp = new File(root(), v + ".zip");
+            HttpURLConnection conn = null;
             try {
                 String url = repoBase + "/runtimes/" + v + ".zip";
                 Log.i(TAG, "runtime download: " + url);
-                HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+                conn = (HttpURLConnection) new URL(url).openConnection();
                 conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
                 conn.setReadTimeout(READ_TIMEOUT_MS);
                 conn.setInstanceFollowRedirects(true);
                 int code = conn.getResponseCode();
                 if (code != HttpURLConnection.HTTP_OK) {
+                    safeDelete(tmp);
                     cb.onFailure(v, "HTTP " + code);
                     return;
                 }
@@ -172,14 +174,17 @@ public final class RuntimeManager {
                 }
                 extractZip(tmp, dir);
                 writeMarker(dir, v);
-                if (tmp.exists()) {
-                    tmp.delete();
-                }
+                safeDelete(tmp);
                 cb.onProgress(100);
                 cb.onSuccess(v);
             } catch (Exception e) {
                 Log.e(TAG, "runtime download failed: " + v, e);
+                safeDelete(tmp);
                 cb.onFailure(v, e.getMessage() == null ? e.toString() : e.getMessage());
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
             }
         }).start();
     }
@@ -229,6 +234,16 @@ public final class RuntimeManager {
             return tp.equals(bp) || tp.startsWith(bp + File.separator);
         } catch (Exception e) {
             return false;
+        }
+    }
+
+    /** 删除失败/半成品临时文件，忽略异常 */
+    private static void safeDelete(File f) {
+        if (f != null && f.exists()) {
+            try {
+                f.delete();
+            } catch (Throwable ignored) {
+            }
         }
     }
 

@@ -15,6 +15,7 @@ public final class RuntimeProbe {
     public static final String ADAPTER_APP = "ohos.stage.ability.adapter.StageApplication";
     public static final String HOST_ACTIVITY = "com.haprunner.HapHostActivity";
     private static final String ENGINE_LIB = "arkui_android";
+    private static Boolean cachedReady;
 
     private RuntimeProbe() {
     }
@@ -38,15 +39,19 @@ public final class RuntimeProbe {
         }
     }
 
-    /** 运行时 + 宿主 Activity 都就绪，才能真正把任意 HAP 拉起来 */
+    /** 运行时 + 宿主 Activity 都就绪，才能真正把任意 HAP 拉起来。进程内运行时库固定，结果缓存，避免每 3 秒 tick 重复反射/加载 */
     public static boolean isReady() {
+        if (cachedReady != null) {
+            return cachedReady;
+        }
         boolean host = false;
         try {
             Class.forName(HOST_ACTIVITY);
             host = true;
         } catch (Throwable ignored) {
         }
-        return hasAdapter() && hasEngine() && host;
+        cachedReady = hasAdapter() && hasEngine() && host;
+        return cachedReady;
     }
 
     public static boolean hasHost() {

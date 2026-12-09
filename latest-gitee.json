@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "versionCode": 30,
-  "versionName": "1.3.10",
+  "versionCode": 31,
+  "versionName": "1.3.11",
   "size": 79905184,
-  "sha256": "927b1b6fde3c821838353eadf05edaff18cd40b7dec60b4e6fa08e1ca1cf77cd",
-  "notes": "1.3.10：加固不规整包启动防护：解析层过滤空名/空段，拉起前校验包名、模块名、主 Ability 名称合法并复核字节码落盘，宿主进程 Java 崩溃记日志后退出回主界面，避免非法包直接闪退。",
-  "publishedAt": "2026-12-09T17:20:23+08:00",
-  "url": "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/releases/download/v1.3.10/HapRunner-1.3.10-arkui-x-min.apk"
+  "sha256": "FB624C664EF5CA1242BF5621D66AF25E8FF33A576D6EE84B953FB26D3E93BBAC",
+  "notes": "1.3.11：代码自检加固：扫描子线程增加整体异常兜底，单条异常文件不再打断整卷遍历；补齐下载连接、读写流在异常路径的关闭与半成品清理；运行环境探测结果缓存，避免状态轮询重复反射加载；解析 ZipFile 改 try-with-resources。",
+  "publishedAt": "2026-12-10T03:57:32+08:00",
+  "url": "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/releases/download/v1.3.11/HapRunner-1.3.11-arkui-x-min.apk"
 }

@@ -450,6 +450,13 @@ public class MainActivity extends Activity {
                 for (HapScanner.HapRef r : refs) {
                     Log.i(LOG, "scan: " + r.path + "  " + r.size + "B");
                 }
+            } catch (Throwable t) {
+                Log.e(LOG, "scan failed", t);
+                ui.post(() -> {
+                    if (scanStatus != null) {
+                        scanStatus.setText("扫描中断：" + t.getMessage());
+                    }
+                });
             } finally {
                 scanning.set(false);
             }
@@ -1364,12 +1371,12 @@ public class MainActivity extends Activity {
                 String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
                         .format(new java.util.Date());
                 File f = new File(dir, "crash-" + stamp + ".txt");
-                java.io.PrintWriter w = new java.io.PrintWriter(new java.io.FileWriter(f, true), true);
-                w.println("time=" + stamp);
-                w.println("thread=" + t.getName());
-                w.println("running=" + runningBundle + " / " + runningName);
-                e.printStackTrace(w);
-                w.close();
+                try (java.io.PrintWriter w = new java.io.PrintWriter(new java.io.FileWriter(f, true), true)) {
+                    w.println("time=" + stamp);
+                    w.println("thread=" + t.getName());
+                    w.println("running=" + runningBundle + " / " + runningName);
+                    e.printStackTrace(w);
+                }
             } catch (Throwable ignored) {
             }
             if (prev != null) {
@@ -1466,9 +1473,9 @@ public class MainActivity extends Activity {
                     outDir.mkdirs();
                 }
                 File out = new File(outDir, "haprunner-log-" + stamp + ".txt");
-                java.io.FileWriter fw = new java.io.FileWriter(out);
-                fw.write(sb.toString());
-                fw.close();
+                try (java.io.FileWriter fw = new java.io.FileWriter(out)) {
+                    fw.write(sb.toString());
+                }
                 ui.post(() -> shareFile(out));
             } catch (Throwable e) {
                 ui.post(() -> Toast.makeText(this, "导出失败：" + e.getMessage(), Toast.LENGTH_LONG).show());
@@ -1489,16 +1496,18 @@ public class MainActivity extends Activity {
     private String execLogcat() {
         try {
             java.lang.Process p = Runtime.getRuntime().exec(new String[]{"logcat", "-d", "-t", "300", "-v", "time"});
-            java.io.BufferedReader r = new java.io.BufferedReader(
-                    new java.io.InputStreamReader(p.getInputStream()));
             StringBuilder sb = new StringBuilder();
-            String line;
-            int count = 0;
-            while ((line = r.readLine()) != null && count < 300) {
-                sb.append(line).append('\n');
-                count++;
+            try (java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(p.getInputStream()))) {
+                String line;
+                int count = 0;
+                while ((line = r.readLine()) != null && count < 300) {
+                    sb.append(line).append('\n');
+                    count++;
+                }
+            } finally {
+                p.destroy();
             }
-            r.close();
             return sb.length() == 0 ? "（logcat 无输出，通常因为 Android 10+ 不允许普通应用读取全量日志）\n" : sb.toString();
         } catch (Throwable t) {
             return "（logcat 不可用：" + t.getMessage() + "）\n";

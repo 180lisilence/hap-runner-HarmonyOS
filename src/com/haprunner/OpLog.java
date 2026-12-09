@@ -102,11 +102,9 @@ public final class OpLog {
             if (!f.exists()) {
                 return out;
             }
-            try {
+            try (FileInputStream in = new FileInputStream(f)) {
                 byte[] buf = new byte[(int) Math.min(f.length(), READ_CAP_BYTES)];
-                FileInputStream in = new FileInputStream(f);
                 int n = in.read(buf);
-                in.close();
                 String s = new String(buf, 0, Math.max(n, 0), "UTF-8").trim();
                 if (s.isEmpty()) {
                     return out;
@@ -135,9 +133,9 @@ public final class OpLog {
                 o.put("msg", e.msg);
                 arr.put(o);
             }
-            FileOutputStream out = new FileOutputStream(file(ctx));
-            out.write(arr.toString().getBytes("UTF-8"));
-            out.close();
+            try (FileOutputStream out = new FileOutputStream(file(ctx))) {
+                out.write(arr.toString().getBytes("UTF-8"));
+            }
         }
     }
 

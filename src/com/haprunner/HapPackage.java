@@ -169,7 +169,7 @@ public class HapPackage {
         try {
             p.sha = sha256(hap);
             p.shortSha = p.sha.length() >= 12 ? p.sha.substring(0, 12) : p.sha;
-            ZipFile zip = new ZipFile(hap);
+            try (ZipFile zip = new ZipFile(hap)) {
             String moduleJson = null;
             String configJson = null;
             String stringJson = null;
@@ -210,7 +210,6 @@ public class HapPackage {
                     }
                 }
             }
-            zip.close();
             if ("unknown".equals(p.signature)) {
                 p.signature = "unsigned";
             }
@@ -224,6 +223,7 @@ public class HapPackage {
                 p.error = "不是有效的 HarmonyOS 应用包";
             }
             p.appLabel = resolveAppLabel(p.labelRef, stringJson);
+            }
         } catch (Exception e) {
             p.error = "解析失败：" + e;
         }
