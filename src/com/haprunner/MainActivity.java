@@ -2887,8 +2887,25 @@ public class MainActivity extends Activity {
             b.show();
             return;
         }
+        // 拉起前要素校验：包名/模块名/主 Ability 名称合法，避免非法实例名送进引擎导致宿主闪退
+        String issue = pkg.launchIssue();
+        if (issue != null) {
+            Log.i(LOG, "launch reject issue=" + issue + " pkg=" + pkg.name);
+            opLog("运行", "未运行 " + pkg.name + "：" + issue);
+            new AlertDialog.Builder(this)
+                    .setTitle("包结构不完整")
+                    .setMessage("该包要素不全，无法拉起页面：\n" + issue
+                            + "\n\n建议：使用完整构建输出的 Stage 模型 HAP，不要装入源码工程包或裁剪过的包。")
+                    .setPositiveButton("知道了", null).show();
+            return;
+        }
         try {
             File dir = unpack(pkg);
+            // 解包后复核字节码确实落盘且非空，避免裁剪包同步到 entry 后引擎找不到脚本缓冲崩溃
+            File abc = new File(dir, EnginePaths.ABC_REL);
+            if (!abc.isFile() || abc.length() <= 0) {
+                throw new SecurityReject("程序字节码（ets/modules.abc）缺失或为空");
+            }
             // 引擎固定读取 filesDir/arkui-x/entry，先把外部包整树同步过去（幂等，按体积校验）
             ModuleSync.syncToEntry(this, dir, pkg.storageKey());
             // 杀掉残留的 :host 进程，保证引擎模块注册表/资源缓存随新进程重新初始化，

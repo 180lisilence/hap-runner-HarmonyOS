@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "versionCode": 29,
-  "versionName": "1.3.9",
-  "size": 79901088,
-  "sha256": "a9beabf5dddd9b00d2341caad5fdd85f34a4ce3f5276db7d8a1cd981cc68c17e",
-  "notes": "1.3.9：重绘标题栏刷新/扫描图标，改为标准双段循环箭头（上下两段弧加两端实心箭头），替换原先开口不清、箭头缺失的残环样式。",
-  "publishedAt": "2026-12-08T18:30:45+08:00",
-  "url": "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/releases/download/v1.3.9/HapRunner-1.3.9-arkui-x-min.apk"
+  "versionCode": 30,
+  "versionName": "1.3.10",
+  "size": 79905184,
+  "sha256": "927b1b6fde3c821838353eadf05edaff18cd40b7dec60b4e6fa08e1ca1cf77cd",
+  "notes": "1.3.10：加固不规整包启动防护：解析层过滤空名/空段，拉起前校验包名、模块名、主 Ability 名称合法并复核字节码落盘，宿主进程 Java 崩溃记日志后退出回主界面，避免非法包直接闪退。",
+  "publishedAt": "2026-12-09T17:20:23+08:00",
+  "url": "https://gitee.com/lcllllllliiiiiii/hap-runner-HarmonyOS/releases/download/v1.3.10/HapRunner-1.3.10-arkui-x-min.apk"
 }

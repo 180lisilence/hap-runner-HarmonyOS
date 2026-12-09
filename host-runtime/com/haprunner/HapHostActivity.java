@@ -46,8 +46,14 @@ public class HapHostActivity extends StageActivity {
         boolean injected = HapRuntimeBridge.applyExternalModule(this, moduleDir, moduleName, assetsRelPath, null);
         Log.i(TAG, "external module injected=" + injected);
 
-        if (instanceName != null && instanceName.length() > 0) {
+        if (isValidInstanceName(instanceName)) {
             super.setInstanceName(instanceName);
+        } else {
+            // 实例名段缺失/占位/含非法字符时，不送进引擎直接结束，避免引擎解析崩溃
+            Log.e(TAG, "instanceName 非法，放弃拉起: " + instanceName);
+            OpLog.record(this, "宿主崩溃", "非法实例名：" + instanceName);
+            finish();
+            return;
         }
         try {
             super.onCreate(savedInstanceState);
@@ -56,5 +62,29 @@ public class HapHostActivity extends StageActivity {
             Log.e(TAG, "StageActivity.onCreate failed", t);
             finish();
         }
+    }
+
+    /**
+     * 校验实例名格式：bundle:module:ability:，前三段非空、非占位符 "-"、不含空白。
+     * 不规整包的空段会让引擎解析失败，这里提前拦截。
+     */
+    private static boolean isValidInstanceName(String name) {
+        if (name == null || name.isEmpty()) {
+            return false;
+        }
+        String[] segs = name.split(":", -1);
+        if (segs.length < 3) {
+            return false;
+        }
+        for (int i = 0; i < 3; i++) {
+            String s = segs[i].trim();
+            if (s.isEmpty() || "-".equals(s)) {
+                return false;
+            }
+            if (s.indexOf(' ') >= 0 || s.indexOf('\t') >= 0 || s.indexOf('\n') >= 0) {
+                return false;
+            }
+        }
+        return true;
     }
 }

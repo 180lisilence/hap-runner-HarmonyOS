@@ -272,19 +272,27 @@ public class HapPackage {
                 org.json.JSONArray ab = mod.optJSONArray("abilities");
                 if (ab != null) {
                     for (int i = 0; i < ab.length(); i++) {
-                        abilities.add(ab.optJSONObject(i).optString("name"));
+                        org.json.JSONObject o = ab.optJSONObject(i);
+                        if (o == null) continue;
+                        String n = o.optString("name", "");
+                        if (isValidName(n)) abilities.add(n);
                     }
                 }
                 org.json.JSONArray ext = mod.optJSONArray("extensionAbilities");
                 if (ext != null) {
                     for (int i = 0; i < ext.length(); i++) {
-                        extensionAbilities.add(ext.optJSONObject(i).optString("name"));
+                        org.json.JSONObject o = ext.optJSONObject(i);
+                        if (o == null) continue;
+                        String n = o.optString("name", "");
+                        if (isValidName(n)) extensionAbilities.add(n);
                     }
                 }
                 org.json.JSONArray pm = mod.optJSONArray("requestPermissions");
                 if (pm != null) {
                     for (int i = 0; i < pm.length(); i++) {
-                        permissions.add(pm.optJSONObject(i).optString("name"));
+                        org.json.JSONObject o = pm.optJSONObject(i);
+                        String n = o != null ? o.optString("name", "") : pm.optString(i).toString();
+                        if (isValidName(n)) permissions.add(n);
                     }
                 }
             }
@@ -321,14 +329,18 @@ public class HapPackage {
                 org.json.JSONArray ab = mod.optJSONArray("abilities");
                 if (ab != null) {
                     for (int i = 0; i < ab.length(); i++) {
-                        abilities.add(ab.optJSONObject(i).optString("name"));
+                        org.json.JSONObject o = ab.optJSONObject(i);
+                        if (o == null) continue;
+                        String n = o.optString("name", "");
+                        if (isValidName(n)) abilities.add(n);
                     }
                 }
                 org.json.JSONArray pm = mod.optJSONArray("reqPermissions");
                 if (pm != null) {
                     for (int i = 0; i < pm.length(); i++) {
                         org.json.JSONObject o = pm.optJSONObject(i);
-                        permissions.add(o != null ? o.optString("name") : pm.optString(i));
+                        String n = o != null ? o.optString("name", "") : pm.optString(i);
+                        if (isValidName(n)) permissions.add(n);
                     }
                 }
             }
@@ -359,8 +371,32 @@ public class HapPackage {
         int idx = name.lastIndexOf('.');
         return idx >= 0 ? name.substring(idx + 1) : name;
     }
+
+    /**
+     * 名称段是否合法：非空、非占位符 "-"、不含空白与 instanceName 分隔符冒号。
+     * 不规整包常把 ability/权限名写成 null、空串或 "-"，这类段不能进引擎实例名。
+     */
+    private static boolean isValidName(String n) {
+        if (n == null) return false;
+        String t = n.trim();
+        if (t.isEmpty() || "-".equals(t)) return false;
+        if (t.indexOf(' ') >= 0 || t.indexOf('\t') >= 0 || t.indexOf('\n') >= 0) return false;
+        if (t.indexOf(':') >= 0) return false;
+        return true;
+    }
     public String instanceName() {
         return bundleName + ":" + moduleName + ":" + primaryAbility() + ":";
+    }
+
+    /**
+     * 拉起前要素校验：返回不可启动的原因；null 表示包名/模块名/主 Ability 名称均合法。
+     * 不规整包常缺这些段或写成占位符，提前在 UI 层拦下，避免把非法实例名送进引擎导致宿主进程闪退。
+     */
+    public String launchIssue() {
+        if (!isValidName(bundleName)) return "包名（bundleName）缺失或不合法";
+        if (!isValidName(moduleName)) return "模块名（moduleName）缺失或不合法";
+        if (!isValidName(primaryAbility())) return "页面 Ability 名称缺失或不合法";
+        return null;
     }
 
     /**
