@@ -44,3 +44,9 @@ dist/*.apk
 
 # ---- 清理暂存位（人工复核后清空，不入库）----
 /cleanup-staging/
+
+# ---- EA 建模二进制备份（不入库）----
+/eap/
+
+# ---- 兼容矩阵复跑基线快照（可重建，result 基线入库，prev 忽略）----
+/tools/compat-matrix-result.prev.json

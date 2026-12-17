@@ -1,0 +1,111 @@
+{
+  "runAt": "2026-12-17 18:05:28",
+  "hostOs": "Microsoft Windows NT 10.0.26100.0",
+  "sampleCount": 7,
+  "samples": [
+    {
+      "path": "../6-2-黑马云音乐/dist/HeimaMusic-6.0.0-release-unsigned.hap",
+      "label": "云音乐 6.0.0 基线",
+      "expectedCode": null,
+      "missing": false,
+      "verdictCode": "OK",
+      "level": "可运行",
+      "bundle": "com.heima.cloudmusic",
+      "versionName": "6.2.0",
+      "abis": "",
+      "bytecode": "PANDA",
+      "sizeKB": 85595.8,
+      "reasons": []
+    },
+    {
+      "path": "../6-2-黑马云音乐/dist/HeimaMusic-6.1.4-播放页黑屏修复-unsigned.hap",
+      "label": "云音乐 6.1.4 黑屏修复",
+      "expectedCode": null,
+      "missing": false,
+      "verdictCode": "OK",
+      "level": "可运行",
+      "bundle": "com.heima.cloudmusic",
+      "versionName": "6.1.4",
+      "abis": "",
+      "bytecode": "PANDA",
+      "sizeKB": 85587.6,
+      "reasons": []
+    },
+    {
+      "path": "../6-2-黑马云音乐/dist/HeimaMusic-6.1.4-UI修复-unsigned.hap",
+      "label": "云音乐 6.1.4 UI 修复",
+      "expectedCode": null,
+      "missing": false,
+      "verdictCode": "OK",
+      "level": "可运行",
+      "bundle": "com.heima.cloudmusic",
+      "versionName": "6.1.4",
+      "abis": "",
+      "bytecode": "PANDA",
+      "sizeKB": 86124.3,
+      "reasons": []
+    },
+    {
+      "path": "../6-2-黑马云音乐/dist/HeimaMusic-6.1.5-UI修复-unsigned.hap",
+      "label": "云音乐 6.1.5 UI 修复",
+      "expectedCode": null,
+      "missing": false,
+      "verdictCode": "OK",
+      "level": "可运行",
+      "bundle": "com.heima.cloudmusic",
+      "versionName": "6.1.5",
+      "abis": "",
+      "bytecode": "PANDA",
+      "sizeKB": 86125.6,
+      "reasons": []
+    },
+    {
+      "path": "../6-2-黑马云音乐/dist/HeimaMusic-6.1.6-release-unsigned.hap",
+      "label": "云音乐 6.1.6 release",
+      "expectedCode": null,
+      "missing": false,
+      "verdictCode": "OK",
+      "level": "可运行",
+      "bundle": "com.heima.cloudmusic",
+      "versionName": "6.1.6",
+      "abis": "",
+      "bytecode": "PANDA",
+      "sizeKB": 85594.6,
+      "reasons": []
+    },
+    {
+      "path": "../6-2-黑马云音乐/dist/HeimaMusic-6.2.0-release-unsigned.hap",
+      "label": "云音乐 6.2.0 release",
+      "expectedCode": null,
+      "missing": false,
+      "verdictCode": "OK",
+      "level": "可运行",
+      "bundle": "com.heima.cloudmusic",
+      "versionName": "6.2.0",
+      "abis": "",
+      "bytecode": "PANDA",
+      "sizeKB": 85595.8,
+      "reasons": []
+    },
+    {
+      "path": "../6-2-黑马云音乐/entry/build/default/outputs/default/entry-default-unsigned.hap",
+      "label": "云音乐 entry 默认产物",
+      "expectedCode": null,
+      "missing": false,
+      "verdictCode": "OK",
+      "level": "可运行",
+      "bundle": "com.heima.cloudmusic",
+      "versionName": "6.2.0",
+      "abis": "",
+      "bytecode": "PANDA",
+      "sizeKB": 85595.8,
+      "reasons": []
+    }
+  ],
+  "diff": {
+    "changed": [],
+    "missing": [],
+    "removed": [],
+    "added": []
+  }
+}

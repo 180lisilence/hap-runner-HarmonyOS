@@ -28,6 +28,16 @@ public class HapRuntimeBridge {
     private HapRuntimeBridge() {
     }
 
+    /** 桥接入口：网络状态查询（对齐 @ohos.net.connection），转发到 {@link ApiBridge}。 */
+    public static String queryNetwork(Context ctx) {
+        return ApiBridge.networkJson(ctx);
+    }
+
+    /** 桥接入口：设备信息读取（对齐 @ohos.deviceInfo），转发到 {@link ApiBridge}。 */
+    public static String queryDeviceInfo(Context ctx) {
+        return ApiBridge.deviceJson(ctx);
+    }
+
     /** 反射取 Application 内的私有 appDelegate 单例。 */
     public static StageApplicationDelegate obtainDelegate(Context ctx) {
         if (cachedDelegate != null) {

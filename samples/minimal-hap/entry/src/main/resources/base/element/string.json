@@ -1,0 +1,7 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "最小示例主模块" },
+    { "name": "EntryAbility_desc", "value": "最小示例" },
+    { "name": "EntryAbility_label", "value": "最小示例" }
+  ]
+}

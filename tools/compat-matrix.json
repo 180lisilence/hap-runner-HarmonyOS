@@ -1,0 +1,21 @@
+{
+  "_comment": "兼容矩阵台账。devices 记录真机/系统/ABI 与实测闪退（真机回填，离线脚本不改）；samples 是离线复跑的样本路径（相对工程根，支持 ../ 上级目录），expectedCode 为基线判定码，留 null 表示首次建立基线。",
+  "devices": [
+    {
+      "device": "示例机",
+      "android": "13",
+      "abi": "arm64-v8a",
+      "crashBackfill": false,
+      "note": "真机矩阵占位；加载/闪退结果需在授权真机上回填，离线脚本不读写 crash 字段"
+    }
+  ],
+  "samples": [
+    { "path": "../6-2-黑马云音乐/dist/HeimaMusic-6.0.0-release-unsigned.hap", "label": "云音乐 6.0.0 基线", "expectedCode": null },
+    { "path": "../6-2-黑马云音乐/dist/HeimaMusic-6.1.4-播放页黑屏修复-unsigned.hap", "label": "云音乐 6.1.4 黑屏修复", "expectedCode": null },
+    { "path": "../6-2-黑马云音乐/dist/HeimaMusic-6.1.4-UI修复-unsigned.hap", "label": "云音乐 6.1.4 UI 修复", "expectedCode": null },
+    { "path": "../6-2-黑马云音乐/dist/HeimaMusic-6.1.5-UI修复-unsigned.hap", "label": "云音乐 6.1.5 UI 修复", "expectedCode": null },
+    { "path": "../6-2-黑马云音乐/dist/HeimaMusic-6.1.6-release-unsigned.hap", "label": "云音乐 6.1.6 release", "expectedCode": null },
+    { "path": "../6-2-黑马云音乐/dist/HeimaMusic-6.2.0-release-unsigned.hap", "label": "云音乐 6.2.0 release", "expectedCode": null },
+    { "path": "../6-2-黑马云音乐/entry/build/default/outputs/default/entry-default-unsigned.hap", "label": "云音乐 entry 默认产物", "expectedCode": null }
+  ]
+}

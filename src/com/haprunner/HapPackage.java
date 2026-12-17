@@ -7,6 +7,7 @@ import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -45,15 +46,27 @@ public class HapPackage {
     public final List<String> abis = new ArrayList<>();
     /** 声明依赖的模块 / HSP 名称 */
     public final List<String> dependencies = new ArrayList<>();
+    /** abilities[].skills 内收集到的原始字符串（actions/entities/bundleName/uris 等），供 Kit 预检匹配 */
+    public final List<String> skillStrings = new ArrayList<>();
+    /** 预检命中：明确跨平台不支持的系统能力展示名 */
+    public final List<String> kitUnsupported = new ArrayList<>();
+    /** 预检命中：尚未验证的系统能力展示名 */
+    public final List<String> kitUnverified = new ArrayList<>();
+    /** 预检命中详情（展示名 / 类别 / 原因），供预检详情页逐项展示 */
+    public final List<KitDependencyScanner.Hit> kitHits = new ArrayList<>();
     public String moduleType = "-";
     /** signed / unsigned / unknown */
     public String signature = "unknown";
+    /** 签名证书指纹（SHA-256 摘要十六进制）；无签名包为 "-"，待解包证书条目提取 */
+    public String certFingerprint = "-";
     public String abcVersion = "-";
     public int entryCount = 0;
     public int mediaCount = 0;
     public long abcSize = 0;
     public long resourcesIndexSize = 0;
     public String abcInfo = "-";
+    /** abc 头细分判定码（OK / ABC_FORMAT_UNKNOWN / ABC_VERSION_TOO_OLD / BYTECODE_UNSUPPORTED） */
+    public String abcVerdict = Verdict.OK;
     public String error = "";
     /** stage / fa */
     public String model = "stage";
@@ -120,9 +133,9 @@ public class HapPackage {
         if (!hasAbc()) {
             return Verdict.byCode(Verdict.NO_ABC, null);
         }
-        // 有字节码但魔数不在当前引擎支持列表（见 assets/compat/bytecode.json）
-        if (abcInfo != null && abcInfo.startsWith("未知格式")) {
-            return Verdict.byCode(Verdict.BYTECODE_UNSUPPORTED, abcInfo);
+        // abc 头细分：格式未知 / 版本过旧 / 读取失败兜底（判定码来自 probeAbc）
+        if (!Verdict.OK.equals(abcVerdict)) {
+            return Verdict.byCode(abcVerdict, abcInfo);
         }
         if (isExtOnly()) {
             String exts = extensionAbilities.isEmpty() ? null : String.join("、", extensionAbilities);
@@ -145,6 +158,13 @@ public class HapPackage {
         }
         if (!RuntimeManager.isAvailable(requiredRuntimeVersion())) {
             return Verdict.byCode(Verdict.RUNTIME_VERSION_MISSING, requiredRuntimeVersion());
+        }
+        // Kit 预检：命中明确不支持 / 未验证能力时给出警告标记（不硬拒，确认后仍可尝试拉起）
+        if (!kitUnsupported.isEmpty()) {
+            return Verdict.byCode(Verdict.KIT_UNSUPPORTED, String.join("、", kitUnsupported));
+        }
+        if (!kitUnverified.isEmpty()) {
+            return Verdict.byCode(Verdict.KIT_UNVERIFIED, String.join("、", kitUnverified));
         }
         return Verdict.byCode(Verdict.OK, null);
     }
@@ -192,7 +212,7 @@ public class HapPackage {
                     stringJson = read(zip.getInputStream(ze));
                 } else if (n.endsWith(EnginePaths.ABC_REL)) {
                     p.abcSize = ze.getSize();
-                    p.abcInfo = probeAbc(zip.getInputStream(ze));
+                    probeAbc(p, zip.getInputStream(ze));
                     p.abcVersion = p.abcInfo;
                 } else if (n.endsWith("resources.index")) {
                     p.resourcesIndexSize = ze.getSize();
@@ -276,6 +296,7 @@ public class HapPackage {
                         if (o == null) continue;
                         String n = o.optString("name", "");
                         if (isValidName(n)) abilities.add(n);
+                        collectSkillStrings(o.optJSONArray("skills"));
                     }
                 }
                 org.json.JSONArray ext = mod.optJSONArray("extensionAbilities");
@@ -296,6 +317,7 @@ public class HapPackage {
                     }
                 }
             }
+            KitDependencyScanner.scan(this);
         } catch (Exception e) {
             error = "module.json 解析失败：" + e.getMessage();
         }
@@ -384,6 +406,43 @@ public class HapPackage {
         if (t.indexOf(':') >= 0) return false;
         return true;
     }
+
+    /** 递归收集 skills 数组里所有字符串值（actions/entities/bundleName/uris 等），供 Kit 预检匹配 */
+    private void collectSkillStrings(org.json.JSONArray arr) {
+        if (arr == null) {
+            return;
+        }
+        for (int i = 0; i < arr.length(); i++) {
+            Object o = arr.opt(i);
+            if (o instanceof org.json.JSONObject) {
+                collectSkillObject((org.json.JSONObject) o);
+            } else if (o != null) {
+                addSkillString(String.valueOf(o));
+            }
+        }
+    }
+
+    private void collectSkillObject(org.json.JSONObject o) {
+        Iterator<String> it = o.keys();
+        while (it.hasNext()) {
+            String k = it.next();
+            Object v = o.opt(k);
+            if (v instanceof org.json.JSONArray) {
+                collectSkillStrings((org.json.JSONArray) v);
+            } else if (v instanceof org.json.JSONObject) {
+                collectSkillObject((org.json.JSONObject) v);
+            } else if (v != null) {
+                addSkillString(String.valueOf(v));
+            }
+        }
+    }
+
+    private void addSkillString(String s) {
+        if (isValidName(s) && !skillStrings.contains(s)) {
+            skillStrings.add(s);
+        }
+    }
+
     public String instanceName() {
         return bundleName + ":" + moduleName + ":" + primaryAbility() + ":";
     }
@@ -550,33 +609,54 @@ public class HapPackage {
         return new String(bos.toByteArray(), "UTF-8");
     }
 
-    private static String probeAbc(InputStream in) {
+    /** 读 abc 文件头：校验魔数与 record 头结构，抽取格式代标识，回填 abcInfo/abcVerdict */
+    private static void probeAbc(HapPackage p, InputStream in) {
         try {
             byte[] head = new byte[HEADER_BYTES];
             int n = in.read(head);
             in.close();
             if (n <= 0) {
-                return "(空)";
+                p.abcInfo = "(空)";
+                p.abcVerdict = Verdict.ABC_FORMAT_UNKNOWN;
+                return;
             }
             String ascii = new String(head, 0, n, "ISO-8859-1");
-            int idx = ascii.indexOf("PANDA");
-            StringBuilder ver = new StringBuilder();
-            if (idx >= 0) {
-                for (int i = idx + 5; i < n && ver.length() < 12; i++) {
-                    char c = (char) (head[i] & 0xff);
-                    if (c >= '0' && c <= '9') {
-                        ver.append(c);
-                    } else if (c == '.' && ver.length() > 0) {
-                        ver.append(c);
-                    } else if (ver.length() > 0) {
-                        break;
-                    }
-                }
+            if (!ascii.startsWith("PANDA")) {
+                p.abcInfo = "未知格式（魔数不符）";
+                p.abcVerdict = Verdict.ABC_FORMAT_UNKNOWN;
+                return;
             }
-            return (idx >= 0 ? "PANDA 字节码" : "未知格式") + (ver.length() > 0 ? "  v" + ver : "");
+            // header-size 字段（offset 32，LE u32）应落在合理区间；越界视为结构无法识别
+            int hdrOff = le32(head, 32, n);
+            if (n >= 36 && (hdrOff < 16 || hdrOff > 4096)) {
+                p.abcInfo = "未知格式（头结构异常 hdr=" + hdrOff + "）";
+                p.abcVerdict = Verdict.ABC_FORMAT_UNKNOWN;
+                return;
+            }
+            // record 格式代标识（offset 28，LE u32），记入信息供台账/版本比对
+            int fmt = le32(head, 28, n);
+            if (fmt <= 0) {
+                p.abcInfo = "版本过旧（fmt=" + fmt + "）";
+                p.abcVerdict = Verdict.ABC_VERSION_TOO_OLD;
+                return;
+            }
+            p.abcInfo = "PANDA 字节码 fmt=" + fmt + (hdrOff > 0 ? " hdr=" + hdrOff : "");
+            p.abcVerdict = Verdict.OK;
         } catch (Exception e) {
-            return "读取失败";
+            p.abcInfo = "读取失败";
+            p.abcVerdict = Verdict.BYTECODE_UNSUPPORTED;
         }
+    }
+
+    /** 小端读 u32；越界或不足 4 字节返回 -1 */
+    private static int le32(byte[] head, int off, int n) {
+        if (off < 0 || off + 4 > n) {
+            return -1;
+        }
+        return (head[off] & 0xff)
+                | ((head[off + 1] & 0xff) << 8)
+                | ((head[off + 2] & 0xff) << 16)
+                | ((head[off + 3] & 0xff) << 24);
     }
 
     public static String sha256(File f) throws Exception {

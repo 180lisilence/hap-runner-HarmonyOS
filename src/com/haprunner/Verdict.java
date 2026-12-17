@@ -29,10 +29,22 @@ public final class Verdict {
     public static final String ABI_MISSING = "ABI_MISSING";
     /** 字节码/API 版本与当前引擎不兼容 */
     public static final String BYTECODE_UNSUPPORTED = "BYTECODE_UNSUPPORTED";
+    /** abc 格式代/版本过旧，当前引擎无法注册能力类 */
+    public static final String ABC_VERSION_TOO_OLD = "ABC_VERSION_TOO_OLD";
+    /** abc 头魔数/record 结构无法识别 */
+    public static final String ABC_FORMAT_UNKNOWN = "ABC_FORMAT_UNKNOWN";
     /** 依赖模块 / HSP 尚未支持加载 */
     public static final String HSP_UNSUPPORTED = "HSP_UNSUPPORTED";
     /** 安全检查未通过，已拒绝落盘/运行 */
     public static final String SECURITY_REJECTED = "SECURITY_REJECTED";
+    /** 依赖明确跨平台不支持的系统能力（Android 宿主无对等实现） */
+    public static final String KIT_UNSUPPORTED = "KIT_UNSUPPORTED";
+    /** 依赖尚未验证的系统能力（未实测，可能闪退或功能残缺） */
+    public static final String KIT_UNVERIFIED = "KIT_UNVERIFIED";
+    /** 包内容与导入台账记录不一致，疑似被篡改 / 二次打包 */
+    public static final String HASH_MISMATCH = "HASH_MISMATCH";
+    /** 证书 / 指纹命中恶意黑名单 */
+    public static final String SIGNATURE_BLACKLISTED = "SIGNATURE_BLACKLISTED";
 
     /**
      * 对外说明页按此顺序列出全部判定码；顺序与 computeVerdict 判定顺序无关，仅用于展示。
@@ -41,7 +53,9 @@ public final class Verdict {
     public static final String[] ALL_CODES = {
             OK, UNRECOGNIZED, FA_UNSUPPORTED, NO_ABC, EXTENSION_ONLY, DEVICE_MISMATCH,
             RUNTIME_MISSING, RUNTIME_VERSION_MISSING, ABI_MISSING, BYTECODE_UNSUPPORTED,
-            HSP_UNSUPPORTED, SECURITY_REJECTED
+            ABC_VERSION_TOO_OLD, ABC_FORMAT_UNKNOWN,
+            HSP_UNSUPPORTED, SECURITY_REJECTED, KIT_UNSUPPORTED, KIT_UNVERIFIED,
+            HASH_MISMATCH, SIGNATURE_BLACKLISTED
     };
 
     // ---- 支持等级 ----
@@ -79,7 +93,7 @@ public final class Verdict {
         if (RUNTIME_MISSING.equals(code) || RUNTIME_VERSION_MISSING.equals(code)) {
             return LEVEL_VIEW_ONLY;
         }
-        if (UNRECOGNIZED.equals(code)) {
+        if (UNRECOGNIZED.equals(code) || KIT_UNVERIFIED.equals(code)) {
             return LEVEL_UNKNOWN;
         }
         return LEVEL_UNSUPPORTED;
@@ -146,6 +160,16 @@ public final class Verdict {
                 detail = "ArkTS 字节码版本/格式超出当前方舟引擎支持范围，能力类无法注册。";
                 advice = "用与当前引擎版本匹配的工具链重新编译，或升级运行时引擎。";
                 break;
+            case ABC_VERSION_TOO_OLD:
+                summary = "abc 字节码版本过旧" + (arg != null && !arg.isEmpty() ? "（" + arg + "）" : "");
+                detail = "modules.abc 的格式代/编译版本早于当前方舟引擎可接受的下限，旧版 record 结构可能无法被解析注册。";
+                advice = "用当前引擎配套的 DevEco 工具链重新编译 HAP；老 fmt 产物需升级工具链后再打包。";
+                break;
+            case ABC_FORMAT_UNKNOWN:
+                summary = "abc 字节码格式无法识别";
+                detail = "modules.abc 文件头魔数或 record 结构与当前引擎已知的方舟字节码格式不符，无法确认其可执行性。";
+                advice = "确认这是有效的 Stage 模型编译产物；若来自非官方工具链，需改用配套编译器重新打包。";
+                break;
             case HSP_UNSUPPORTED:
                 summary = "依赖模块/HSP 尚未支持";
                 detail = "该包依赖其他模块或共享包（HSP），当前运行器尚未实现多模块加载。"
@@ -157,6 +181,30 @@ public final class Verdict {
                 detail = "解包/原生库/签名安全校验未通过，为避免越界或风险，已拒绝运行。"
                         + (arg != null && !arg.isEmpty() ? " 原因：" + arg : "");
                 advice = "安全校验未通过，不要强行放行；如需复核，请把样本提交到排雷台账。";
+                break;
+            case KIT_UNSUPPORTED:
+                summary = "依赖跨平台不支持的系统能力";
+                detail = "检测到以下系统能力在当前 Android 宿主无对等实现，相关功能会失效，其余页面通常仍可打开：\n"
+                        + (arg != null && !arg.isEmpty() ? "· " + arg.replace("、", "\n· ") : "· 未列明明细");
+                advice = "该能力尚未桥接，可先尝试运行其余部分；若相关功能异常，反馈时附上命中清单。";
+                break;
+            case KIT_UNVERIFIED:
+                summary = "依赖能力尚未验证";
+                detail = "检测到以下系统能力，当前运行器尚未实测是否支持，可能闪退或功能残缺：\n"
+                        + (arg != null && !arg.isEmpty() ? "· " + arg.replace("、", "\n· ") : "· 未列明明细");
+                advice = "可先尝试运行；若白屏/闪退，归入待验证台账，待对应能力桥接后复测。";
+                break;
+            case HASH_MISMATCH:
+                summary = "包内容与导入记录不一致";
+                detail = "当前包的 SHA-256 与首次导入台账记录不一致，可能被二次打包或文件被篡改。"
+                        + (arg != null && !arg.isEmpty() ? " 指纹：" + arg : "");
+                advice = "已拒绝运行；如为重新导入的更新包，重新导入后会刷新台账，旧记录不再比对。";
+                break;
+            case SIGNATURE_BLACKLISTED:
+                summary = "命中恶意包黑名单";
+                detail = "该包的证书 / 指纹在本机恶意黑名单中，已被标记为不可信。"
+                        + (arg != null && !arg.isEmpty() ? " 指纹：" + arg : "");
+                advice = "已拒绝运行，不要强行放行；如需复核，请把样本提交到排雷台账。";
                 break;
             default:
                 summary = "待验证";

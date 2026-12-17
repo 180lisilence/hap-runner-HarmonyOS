@@ -5,6 +5,8 @@ import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
 import android.content.Intent;
 import android.os.Process;
 import android.graphics.Canvas;
@@ -95,6 +97,7 @@ public class MainActivity extends Activity {
     private TextView statusView;
     private TextView scanStatus;
     private HapStore store;
+    private PkgMeta meta;
     private HapScanner scanner;
     private AlertDialog settingsDialog;
     private AlertDialog agreementDialog;
@@ -143,6 +146,10 @@ public class MainActivity extends Activity {
 
     /** 当前版本卡片容器（抽屉里"该用哪一份"的显式出口） */
     private LinearLayout curBox;
+    /** 宽屏双栏右侧详情面板（窄屏不创建，详情走弹窗） */
+    private LinearLayout detailPanel;
+    /** 宽屏下当前在右栏选中的包 */
+    private HapPackage selectedPkg;
     /** 抽屉目录变化标记：FileObserver 只当信号，不做业务判断 */
     private volatile boolean dirty;
     /** 只有前台可见时才响应变化，后台只置脏标记 */
@@ -177,6 +184,7 @@ public class MainActivity extends Activity {
         RuntimeManager.init(getFilesDir());
         RuntimeManager.setRepoBase(getSharedPreferences(PREFS, MODE_PRIVATE).getString("repo_base", ""));
         store = new HapStore(this);
+        meta = new PkgMeta(this);
         scanner = new HapScanner(this);
 
         FrameLayout shell = new FrameLayout(this);
@@ -255,9 +263,22 @@ public class MainActivity extends Activity {
         root.addView(scanStatus);
 
         // 我的应用列表在前，扫描结果在后：真机上扫描结果会顶到首屏，把用户的卡片挤到看不见
+        // 宽屏（≥600dp）左列表 + 右详情双栏；窄屏单栏，详情走弹窗
+        LinearLayout contentRow = new LinearLayout(this);
+        contentRow.setOrientation(LinearLayout.HORIZONTAL);
         listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);
-        root.addView(listBox, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout leftCol = new LinearLayout(this);
+        leftCol.setOrientation(LinearLayout.VERTICAL);
+        leftCol.addView(listBox, new LinearLayout.LayoutParams(-1, -2));
+        contentRow.addView(leftCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (isWideScreen()) {
+            detailPanel = new LinearLayout(this);
+            detailPanel.setOrientation(LinearLayout.VERTICAL);
+            detailPanel.setPadding(dp(12), 0, 0, 0);
+            contentRow.addView(detailPanel, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        root.addView(contentRow, new LinearLayout.LayoutParams(-1, -2));
 
         foundBox = new LinearLayout(this);
         foundBox.setOrientation(LinearLayout.VERTICAL);
@@ -560,6 +581,12 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 取整包 SHA-256 前 12 位作短指纹，用于拦截回执展示 */
+    private static String shortFingerprint(String sha) {
+        if (sha == null || sha.isEmpty()) return "-";
+        return sha.length() >= 12 ? sha.substring(0, 12) : sha;
+    }
+
     private LinearLayout foundRow(HapScanner.HapRef ref) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -639,6 +666,7 @@ public class MainActivity extends Activity {
             try {
                 File local = ref.file != null ? store.importFile(ref.file) : store.importUri(ref.uri);
                 HapPackage pkg = HapPackage.parse(local);
+                FingerprintLedger.register(this, pkg);
                 unpack(pkg);
                 Verdict iv = pkg.computeVerdict();
                 Log.i(LOG, "scan-import " + local.getName() + " bundle=" + pkg.bundleName
@@ -675,6 +703,12 @@ public class MainActivity extends Activity {
         if (intent == null) {
             return;
         }
+        // 桌面快捷方式：按 storageKey 直接回到宿主并自动拉起对应包
+        String scKey = intent.getStringExtra("shortcut_key");
+        if (scKey != null && !scKey.isEmpty()) {
+            launchByShortcut(scKey);
+            return;
+        }
         Uri uri = intent.getData();
         if (uri == null) {
             return;
@@ -706,6 +740,32 @@ public class MainActivity extends Activity {
                 Log.e(LOG, "view-intent import failed", e);
                 opLog("导入", "外部导入失败：" + e.getMessage());
             }
+        }).start();
+    }
+
+    /** 快捷方式落点：按 storageKey 在已导入包中查找并自动拉起；找不到则提示并刷新列表。 */
+    private void launchByShortcut(String key) {
+        new Thread(() -> {
+            HapPackage found = null;
+            for (File f : store.list()) {
+                try {
+                    HapPackage p = parseCached(f);
+                    if (key.equals(p.storageKey())) {
+                        found = p;
+                        break;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            HapPackage pkg = found;
+            ui.post(() -> {
+                if (pkg == null) {
+                    Toast.makeText(this, "未找到对应应用，可能已被删除", Toast.LENGTH_SHORT).show();
+                    refresh();
+                    return;
+                }
+                tryRun(pkg);
+            });
         }).start();
     }
 
@@ -1222,8 +1282,8 @@ public class MainActivity extends Activity {
     }
 
     private void showSortMenu() {
-        final String[] keys = {"version", "name", "time", "size"};
-        String[] labels = {"按版本（新→旧）", "按名称（A→Z）", "按时间（新→旧）", "按体积（大→小）"};
+        final String[] keys = {"version", "name", "time", "size", "recent"};
+        String[] labels = {"按版本（新→旧）", "按名称（A→Z）", "按时间（新→旧）", "按体积（大→小）", "按最近运行"};
         int checked = 0;
         for (int i = 0; i < keys.length; i++) {
             if (keys[i].equals(sortMode)) {
@@ -1617,6 +1677,10 @@ public class MainActivity extends Activity {
         bindSettingsRow(verdictRow, this::showVerdictHelp);
         box.addView(verdictRow);
 
+        LinearLayout healthRow = settingsRow("引擎健康自检");
+        bindSettingsRow(healthRow, this::showHealthCheck);
+        box.addView(healthRow);
+
         LinearLayout noticeRow = settingsRow("更新公告");
         bindSettingsRow(noticeRow, () -> showUpdateNotice(true));
         box.addView(noticeRow);
@@ -1961,6 +2025,122 @@ public class MainActivity extends Activity {
     }
 
     /** 判定码自查说明：等级/人话/建议均取自 Verdict 单一真相源，UI 不另写文案 */
+    /** 引擎健康自检结果项：通过 / 缺失 / 未知 三态，配色与说明一并带出 */
+    private static final class HealthItem {
+        final String name;
+        final String state; // ok / warn / fail
+        final String note;
+
+        HealthItem(String name, String state, String note) {
+            this.name = name;
+            this.state = state;
+            this.note = note;
+        }
+    }
+
+    /** 引擎健康自检：逐项探测引擎 .so / 适配层 / 宿主 Activity / 框架资源 / 内置运行时版本 */
+    private void showHealthCheck() {
+        List<HealthItem> items = new ArrayList<>();
+
+        boolean engine = RuntimeProbe.hasEngine();
+        items.add(new HealthItem("渲染引擎原生库", engine ? "ok" : "fail",
+                engine ? "libarkui_android.so 已加载" : "引擎 .so 缺失或加载失败，无法渲染页面"));
+
+        boolean adapter = RuntimeProbe.hasAdapter();
+        items.add(new HealthItem("Java 适配层（adapter.jar）", adapter ? "ok" : "fail",
+                adapter ? "StageApplication / StageActivity 类已编入" : "适配层类缺失，无法挂载 Ability"));
+
+        boolean host = RuntimeProbe.hasHost();
+        items.add(new HealthItem("宿主页面 Activity", host ? "ok" : "fail",
+                host ? "HapHostActivity 可挂载" : "宿主 Activity 类缺失，无法拉起页面"));
+
+        String resState;
+        boolean res = systemresPresent();
+        if (res) {
+            resState = "ok";
+        } else {
+            resState = "fail";
+        }
+        items.add(new HealthItem("框架资源 systemres", resState,
+                res ? "ArkUI 框架资源已就位" : "框架资源目录缺失或为空，页面可能缺样式"));
+
+        boolean runtime = RuntimeManager.isAvailable(RuntimeManager.BUNDLED_VERSION);
+        items.add(new HealthItem("内置运行时版本", runtime ? "ok" : "warn",
+                runtime ? "内置版本 " + RuntimeManager.BUNDLED_VERSION + " 可用"
+                        : "内置运行时版本未就绪，新编译的 HAP 可能需联网下载对应运行时"));
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(10), dp(20), dp(10));
+        for (HealthItem it : items) {
+            box.addView(healthRow(it));
+            box.addView(space(8));
+        }
+
+        StringBuilder report = new StringBuilder();
+        report.append("HAP 运行器 自检报告\n");
+        report.append("版本：").append(selfVersionName()).append(" (").append(selfVersionCode()).append(")\n");
+        report.append("时间：").append(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",
+                java.util.Locale.US).format(new java.util.Date())).append("\n\n");
+        for (HealthItem it : items) {
+            String mark = "ok".equals(it.state) ? "[通过]" : ("warn".equals(it.state) ? "[注意]" : "[缺失]");
+            report.append(mark).append(" ").append(it.name).append(" — ").append(it.note).append("\n");
+        }
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
+        new AlertDialog.Builder(this).setTitle("引擎健康自检")
+                .setView(sv)
+                .setPositiveButton("复制自检报告", (d, w) -> {
+                    android.content.ClipboardManager cm =
+                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("HAP 自检报告", report.toString()));
+                    Toast.makeText(this, "自检报告已复制", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    /** 自检单行：三色状态点 + 名称 + 一句解释 */
+    private LinearLayout healthRow(HealthItem it) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        View dot = new View(this);
+        GradientDrawable dg = new GradientDrawable();
+        dg.setShape(GradientDrawable.OVAL);
+        String color;
+        if ("ok".equals(it.state)) {
+            color = ok;
+        } else if ("warn".equals(it.state)) {
+            color = warn;
+        } else {
+            color = "#c94f4f";
+        }
+        dg.setColor(Color.parseColor(color));
+        dot.setBackground(dg);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(10), dp(10));
+        dlp.rightMargin = dp(10);
+        row.addView(dot, dlp);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.addView(text(it.name, 14, txt, true));
+        col.addView(text(it.note, 12, sub, false));
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        return row;
+    }
+
+    /** 框架资源 systemres 是否随包就位（assets/arkui-x/systemres 非空） */
+    private boolean systemresPresent() {
+        try {
+            String[] kids = getAssets().list("arkui-x/systemres");
+            return kids != null && kids.length > 0;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private void showVerdictHelp() {
         ScrollView scroll = new ScrollView(this);
         LinearLayout box = new LinearLayout(this);
@@ -2036,9 +2216,9 @@ public class MainActivity extends Activity {
         detail.setOrientation(LinearLayout.VERTICAL);
         detail.setVisibility(View.GONE);
         detail.addView(space(6));
-        detail.addView(text(v.detail, 12, sub, false));
+        detail.addView(text("这意味着什么：" + v.detail, 12, sub, false));
         detail.addView(space(4));
-        detail.addView(text("建议：" + v.advice, 12, sub, false));
+        detail.addView(text("你该怎么办：" + v.advice, 12, sub, false));
         cardView.addView(detail);
 
         head.setOnClickListener(x -> {
@@ -2470,6 +2650,7 @@ public class MainActivity extends Activity {
                 try {
                     renderList(list, bestFinal);
                     pruneExtDirs(keepKeys);
+                    meta.prune(keepKeys);
                 } catch (Throwable t) {
                     // 真机出现过「导入成功但列表空白」：单点异常不能把整块列表吞掉
                     Log.e(LOG, "renderList failed: " + list.size(), t);
@@ -2520,6 +2701,20 @@ public class MainActivity extends Activity {
                 }
                 if ("time".equals(sortMode)) {
                     return Long.compare(b.file.lastModified(), a.file.lastModified());
+                }
+                if ("recent".equals(sortMode)) {
+                    long ra = meta.lastRunAt(a.storageKey());
+                    long rb = meta.lastRunAt(b.storageKey());
+                    if (ra == 0 && rb == 0) {
+                        return Long.compare(b.file.lastModified(), a.file.lastModified());
+                    }
+                    if (ra == 0) {
+                        return 1;
+                    }
+                    if (rb == 0) {
+                        return -1;
+                    }
+                    return Long.compare(rb, ra);
                 }
                 int c = Integer.compare(b.versionCode, a.versionCode);
                 if (c != 0) {
@@ -2729,7 +2924,10 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.HORIZONTAL);
         box.setGravity(Gravity.CENTER_VERTICAL);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(Color.parseColor(card));
+        boolean selected = isWideScreen() && selectedPkg != null && pkg.file != null
+                && selectedPkg.file != null
+                && pkg.file.getAbsolutePath().equals(selectedPkg.file.getAbsolutePath());
+        g.setColor(Color.parseColor(selected ? pillBg : card));
         g.setCornerRadius(dp(16));
         box.setBackground(g);
         box.setPadding(dp(12), dp(12), dp(8), dp(12));
@@ -2790,11 +2988,37 @@ public class MainActivity extends Activity {
         tags.setPadding(0, dp(6), 0, 0);
         TextView kind = pill("HAP", pillBg, canRun ? pillFg : warn);
         tags.addView(kind);
+        if (meta.isFav(pkg.storageKey())) {
+            TextView fav = pill("★ 收藏", accent, "#ffffff");
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-2, -2);
+            flp.leftMargin = dp(6);
+            tags.addView(fav, flp);
+        }
+        String grp = meta.group(pkg.storageKey());
+        if (!grp.isEmpty()) {
+            TextView gv = pill(grp, pillBg, pillFg);
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-2, -2);
+            glp.leftMargin = dp(6);
+            tags.addView(gv, glp);
+        }
         if (isCurrent) {
             TextView cur = pill("当前版本", accent);
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
             clp.leftMargin = dp(6);
             tags.addView(cur, clp);
+        }
+        if (!pkg.kitUnsupported.isEmpty()) {
+            TextView kit = pill("⚠ " + pkg.kitUnsupported.size() + " 项不支持", "#c94f4f", "#ffffff");
+            kit.setOnClickListener(v -> showKitPrecheck(pkg));
+            LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(-2, -2);
+            klp.leftMargin = dp(6);
+            tags.addView(kit, klp);
+        } else if (!pkg.kitUnverified.isEmpty()) {
+            TextView kit = pill("? " + pkg.kitUnverified.size() + " 项待验证", warn, "#ffffff");
+            kit.setOnClickListener(v -> showKitPrecheck(pkg));
+            LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(-2, -2);
+            klp.leftMargin = dp(6);
+            tags.addView(kit, klp);
         }
         if (hostAlive && !runningBundle.isEmpty() && runningBundle.equals(pkg.bundleName)) {
             TextView live = pill("运行中", ok);
@@ -2811,8 +3035,14 @@ public class MainActivity extends Activity {
         more.setOnClickListener(v -> pkgMenu(pkg));
         box.addView(more);
 
-        // 点卡片＝直接运行（启动器语义），详情与包管理走右侧 ⋮ 或长按
-        box.setOnClickListener(v -> tryRun(pkg));
+        // 窄屏点卡片＝直接运行；宽屏点卡片＝右侧详情面板选中展示，运行走面板按钮或 ⋮ 菜单
+        box.setOnClickListener(v -> {
+            if (isWideScreen()) {
+                selectInDetail(pkg);
+            } else {
+                tryRun(pkg);
+            }
+        });
         box.setOnLongClickListener(v -> {
             pkgMenu(pkg);
             return true;
@@ -2822,18 +3052,98 @@ public class MainActivity extends Activity {
 
     /** 卡片右侧 ⋮ 菜单 */
     private void pkgMenu(HapPackage pkg) {
-        String[] items = {"运行", "详情", "复制信息", "删除"};
+        String fav = meta.isFav(pkg.storageKey()) ? "取消收藏" : "收藏";
+        String[] items = {"运行", "详情", fav, "分组", "桌面快捷方式", "复制信息", "删除"};
         new AlertDialog.Builder(this)
                 .setTitle(pkg.name)
                 .setItems(items, (d, i) -> {
                     switch (i) {
                         case 0: tryRun(pkg); break;
                         case 1: showDetail(pkg); break;
-                        case 2: copyPkgInfo(pkg); break;
+                        case 2: toggleFav(pkg); break;
+                        case 3: pickGroup(pkg); break;
+                        case 4: pinShortcut(pkg); break;
+                        case 5: copyPkgInfo(pkg); break;
                         default: confirmDelete(pkg); break;
                     }
                 })
                 .show();
+    }
+
+    private void toggleFav(HapPackage pkg) {
+        String key = pkg.storageKey();
+        boolean now = !meta.isFav(key);
+        meta.setFav(key, now);
+        Toast.makeText(this, now ? "已收藏" : "已取消收藏", Toast.LENGTH_SHORT).show();
+        refresh();
+    }
+
+    private void pickGroup(HapPackage pkg) {
+        String key = pkg.storageKey();
+        List<String> groups = meta.allGroups();
+        String current = meta.group(key);
+        List<String> options = new ArrayList<>();
+        options.add("未分组");
+        options.addAll(groups);
+        int checked = 0;
+        for (int i = 0; i < options.size(); i++) {
+            if (options.get(i).equals(current)) {
+                checked = i;
+            }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("分组：" + pkg.name)
+                .setSingleChoiceItems(options.toArray(new String[0]), checked, (d, which) -> {
+                    String g = options.get(which);
+                    meta.setGroup(key, "未分组".equals(g) ? "" : g);
+                    Toast.makeText(this, "已归入「" + ("未分组".equals(g) ? "未分组" : g) + "」", Toast.LENGTH_SHORT).show();
+                    d.dismiss();
+                    refresh();
+                })
+                .setNegativeButton("新建分组", (d, w) -> showNewGroupDialog(pkg))
+                .show();
+    }
+
+    private void showNewGroupDialog(HapPackage pkg) {
+        final EditText input = new EditText(this);
+        input.setHint("分组名，如：自用 / 测试");
+        new AlertDialog.Builder(this)
+                .setTitle("新建分组")
+                .setView(input)
+                .setPositiveButton("保存", (d, w) -> {
+                    String g = input.getText().toString().trim();
+                    if (g.isEmpty()) {
+                        Toast.makeText(this, "分组名为空", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    meta.setGroup(pkg.storageKey(), g);
+                    Toast.makeText(this, "已归入「" + g + "」", Toast.LENGTH_SHORT).show();
+                    refresh();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 为该包请求固定桌面快捷方式；点击后回到宿主并按 storageKey 自动拉起。 */
+    private void pinShortcut(HapPackage pkg) {
+        if (Build.VERSION.SDK_INT < 26) {
+            Toast.makeText(this, "当前系统不支持桌面快捷方式", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ShortcutManager sm = (ShortcutManager) getSystemService(SHORTCUT_SERVICE);
+        if (sm == null || !sm.isRequestPinShortcutSupported()) {
+            Toast.makeText(this, "启动器不支持固定快捷方式", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent intent = new Intent(this, MainActivity.class);
+        intent.setAction(Intent.ACTION_VIEW);
+        intent.putExtra("shortcut_key", pkg.storageKey());
+        ShortcutInfo info = new ShortcutInfo.Builder(this, "sc-" + pkg.storageKey())
+                .setShortLabel(pkg.name)
+                .setIntent(intent)
+                .build();
+        sm.requestPinShortcut(info, null);
+        Toast.makeText(this, "已请求添加桌面快捷方式", Toast.LENGTH_SHORT).show();
     }
 
     private void copyPkgInfo(HapPackage pkg) {
@@ -2876,7 +3186,23 @@ public class MainActivity extends Activity {
 
     private void tryRunNow(HapPackage pkg) {
         Verdict v = pkg.computeVerdict();
-        if (!v.isRunnable()) {
+        // 指纹台账硬拒：篡改 / 二次打包、黑名单命中，不进入运行流程
+        FingerprintLedger.Status fp = FingerprintLedger.verify(this, pkg);
+        if (fp == FingerprintLedger.Status.HASH_MISMATCH || fp == FingerprintLedger.Status.BLACKLISTED) {
+            String code = fp == FingerprintLedger.Status.BLACKLISTED
+                    ? Verdict.SIGNATURE_BLACKLISTED : Verdict.HASH_MISMATCH;
+            Verdict sv = Verdict.byCode(code, shortFingerprint(pkg.sha));
+            Log.i(LOG, "tryRun fp reject code=" + sv.code + " pkg=" + pkg.name);
+            opLog("运行", "未运行 " + pkg.name + "：" + sv.code);
+            new AlertDialog.Builder(this)
+                    .setTitle(sv.level)
+                    .setMessage(sv.detail + "\n\n建议：" + sv.advice)
+                    .setPositiveButton("知道了", null)
+                    .show();
+            return;
+        }
+        boolean kitWarning = Verdict.KIT_UNSUPPORTED.equals(v.code) || Verdict.KIT_UNVERIFIED.equals(v.code);
+        if (!v.isRunnable() && !kitWarning) {
             Log.i(LOG, "tryRun reject code=" + v.code + " pkg=" + pkg.name);
             opLog("运行", "未运行 " + pkg.name + "：" + v.code);
             String msg = v.detail;
@@ -2896,6 +3222,24 @@ public class MainActivity extends Activity {
             b.show();
             return;
         }
+        if (kitWarning) {
+            // 预检警告：不硬拒，用户确认后仍可尝试拉起；命中明细见预检详情页
+            Log.i(LOG, "tryRun kit warning code=" + v.code + " pkg=" + pkg.name);
+            opLog("运行", "预检警告 " + pkg.name + "：" + v.code);
+            new AlertDialog.Builder(this)
+                    .setTitle(v.level)
+                    .setMessage(v.detail + "\n\n建议：" + v.advice)
+                    .setPositiveButton("仍要运行", (d, w) -> launchChecked(pkg))
+                    .setNegativeButton("查看明细", (d, w) -> showKitPrecheck(pkg))
+                    .setNeutralButton("取消", null)
+                    .show();
+            return;
+        }
+        launchChecked(pkg);
+    }
+
+    /** 预检/要素校验通过后执行的拉起流程：要素校验 → 解包同步 → 拉起宿主 */
+    private void launchChecked(HapPackage pkg) {
         // 拉起前要素校验：包名/模块名/主 Ability 名称合法，避免非法实例名送进引擎导致宿主闪退
         String issue = pkg.launchIssue();
         if (issue != null) {
@@ -2934,6 +3278,7 @@ public class MainActivity extends Activity {
             runningName = pkg.name;
             runningBundle = pkg.bundleName;
             runningAt = System.currentTimeMillis();
+            meta.markRun(pkg.storageKey());
             opLog("运行", "启动 " + pkg.name + " · " + pkg.bundleName);
             ui.postDelayed(this::refreshRunningLine, 800);
             ui.postDelayed(this::refresh, 900);
@@ -2972,7 +3317,63 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void showDetail(HapPackage pkg) {
+    /** Kit 预检详情：逐项列出命中的系统能力、类别与原因，不阻断查看 */
+    private void showKitPrecheck(HapPackage pkg) {
+        Verdict v = pkg.computeVerdict();
+        StringBuilder sb = new StringBuilder();
+        sb.append(v.detail).append("\n");
+        if (!pkg.kitHits.isEmpty()) {
+            sb.append("\n命中明细：\n");
+            for (KitDependencyScanner.Hit h : pkg.kitHits) {
+                sb.append("· ").append(h.kit)
+                        .append(h.isUnsupported() ? "（不支持）" : "（待验证）").append("\n");
+                sb.append("  ").append(h.reason).append("\n");
+            }
+        }
+        sb.append("\n建议：").append(v.advice).append("\n");
+        TextView body = text(sb.toString(), 13, txt, false);
+        body.setTextIsSelectable(true);
+        ScrollView sv = new ScrollView(this);
+        sv.setPadding(dp(20), dp(8), dp(20), dp(8));
+        sv.addView(body, new ViewGroup.LayoutParams(-1, -2));
+        new AlertDialog.Builder(this).setTitle("预检：系统能力依赖")
+                .setView(sv)
+                .setPositiveButton("仍要运行", (d, w) -> launchChecked(pkg))
+                .setNeutralButton("关闭", null)
+                .show();
+    }
+
+    /** 宽屏判定：屏幕宽度 ≥600dp 走双栏，否则单栏 */
+    private boolean isWideScreen() {
+        return getResources().getConfiguration().screenWidthDp >= 600;
+    }
+
+    /** 宽屏：把选中包渲染到右侧详情面板；窄屏回退到弹窗详情 */
+    private void selectInDetail(HapPackage pkg) {
+        selectedPkg = pkg;
+        if (detailPanel == null) {
+            showDetail(pkg);
+            return;
+        }
+        detailPanel.removeAllViews();
+        detailPanel.addView(text(pkg.displayName(), 16, txt, true));
+        detailPanel.addView(space(6));
+        TextView body = text(detailText(pkg), 13, txt, false);
+        body.setTextIsSelectable(true);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(body, new ViewGroup.LayoutParams(-1, -2));
+        detailPanel.addView(sv, new LinearLayout.LayoutParams(-1, -2, 1f));
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setPadding(0, dp(10), 0, 0);
+        TextView run = pill("运行", accent, "#ffffff");
+        run.setOnClickListener(v -> tryRun(pkg));
+        btnRow.addView(run);
+        detailPanel.addView(btnRow);
+    }
+
+    /** 详情文本构造：弹窗与宽屏右栏共用同一份内容，文案只此一处 */
+    private String detailText(HapPackage pkg) {
         StringBuilder sb = new StringBuilder();
         sb.append("文件名：").append(pkg.name).append('\n');
         sb.append("大小：").append(pkg.size / 1024).append(" KB\n");
@@ -2997,7 +3398,16 @@ public class MainActivity extends Activity {
         sb.append("签名：").append(pkg.signature).append('\n');
         sb.append("依赖模块：").append(pkg.dependencies.isEmpty() ? "无" : String.join("、", pkg.dependencies)).append('\n');
         sb.append("权限：").append(pkg.permissions.isEmpty() ? "无" : String.join("、", pkg.permissions)).append('\n');
-        sb.append("压缩包条目：").append(pkg.entryCount).append("  图片等资源：").append(pkg.mediaCount).append(" 项\n");
+        StringBuilder kitLine = new StringBuilder();
+        if (!pkg.kitUnsupported.isEmpty()) {
+            kitLine.append("不支持：").append(String.join("、", pkg.kitUnsupported));
+        }
+        if (!pkg.kitUnverified.isEmpty()) {
+            if (kitLine.length() > 0) kitLine.append("；");
+            kitLine.append("待验证：").append(String.join("、", pkg.kitUnverified));
+        }
+        sb.append("预检命中：").append(kitLine.length() == 0 ? "无" : kitLine.toString()).append('\n');
+        sb.append("压缩包条目：").append(pkg.entryCount).append("  图片等资源：").append(pkg.mediaCount).append("  项\n");
         sb.append("程序字节码：").append(pkg.abcInfo).append("  (").append(pkg.abcSize / 1024).append(" KB)\n");
         sb.append("内部指纹：").append(pkg.internalFingerprint()).append('\n');
         Verdict v = pkg.computeVerdict();
@@ -3007,7 +3417,12 @@ public class MainActivity extends Activity {
         sb.append("SHA256：").append(pkg.sha.isEmpty() ? "-" : pkg.sha.substring(0, 24) + "…").append('\n');
         sb.append("解包目录：").append(store.dir().getParentFile().getAbsolutePath())
                 .append("/").append(pkg.relPath());
-        TextView body = text(sb.toString(), 13, txt, false);
+        return sb.toString();
+    }
+
+    private void showDetail(HapPackage pkg) {
+        String sb = detailText(pkg);
+        TextView body = text(sb, 13, txt, false);
         body.setTextIsSelectable(true);
         ScrollView sv = new ScrollView(this);
         sv.setPadding(dp(20), dp(8), dp(20), dp(8));
@@ -3017,7 +3432,7 @@ public class MainActivity extends Activity {
                 .setNeutralButton("复制信息", (d, w) -> {
                     android.content.ClipboardManager cm =
                             (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                    cm.setPrimaryClip(android.content.ClipData.newPlainText("HAP 详情", sb.toString()));
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("HAP 详情", sb));
                     Toast.makeText(this, "已复制到剪贴板", Toast.LENGTH_SHORT).show();
                 })
                 .setNegativeButton("删除此包", (d, w) -> confirmDelete(pkg))

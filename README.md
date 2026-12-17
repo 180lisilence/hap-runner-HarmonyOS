@@ -23,7 +23,7 @@
 
 - **选择 / 扫描 HAP**：手动挑选 `.hap`，扫描本机存储与已授权目录树（Android 11+ 需「所有文件访问权限」），支持文件管理器「打开方式」直接送入。
 - **解析 HAP**：读取 `module.json`，判断模型、兼容级别、主 EntryAbility，生成实例名与摘要，附带文件 SHA-256。
-- **结构化判定**：13 个稳定判定码（`OK` / `NO_ABC` / `ABI_MISSING` / `BYTECODE_UNSUPPORTED` / `HSP_UNSUPPORTED` / `SECURITY_REJECTED` …），每个码对应「等级 + 人话 + 建议动作」，UI 只渲染码，不各写一套文案。
+- **结构化判定**：18 个稳定判定码（`OK` / `NO_ABC` / `ABI_MISSING` / `BYTECODE_UNSUPPORTED` / `ABC_VERSION_TOO_OLD` / `HSP_UNSUPPORTED` / `SECURITY_REJECTED` …），每个码对应「等级 + 人话 + 建议动作」，UI 只渲染码，不各写一套文案。
 - **解包装配**：HAP 先解包到私有隔离目录 `arkui-x/ext/<包名-模块-短哈希>/`，运行前同步到引擎默认模块树 `arkui-x/<moduleName>/`；路径越界、压缩炸弹、条目/体积超限一律拒绝并回滚。
 - **运行时探测**：检测方舟引擎 `.so`、Java 适配层、宿主 Activity 是否齐备；缺失时给出精确缺项提示。
 - **多源自更新**：4 源并行探测（自建 8081 / GitHub raw / Gitee raw / 局域网），单源 2.5s+4.5s、整体 9s 封顶；弹窗逐源显示 ✓/✗ 与耗时；全源失败回落上次成功清单并标注「缓存」；换源支持「测试该源」；下载支持进度、取消、断点续传，SHA-256 校验通过才拉起安装。
@@ -40,6 +40,7 @@
 | `docs/10-开发记录.md` | 从初始提交到 1.3.11 的版本迭代脉络、关键决策与缺陷修复台账 |
 | `docs/11-后期方向展望.md` | 竞品缺口盘点、R1–R14 路线方向与分阶段规划、风险约束 |
 | `docs/12-AI开发对话总结.md` | AI 辅助开发的过程分工、关键口径、踩坑记录与交接要点 |
+| `docs/15-最小可运行HAP制作指南.md` | 从零做一个最小 Stage HAP：骨架、逐文件内容、命令行构建、送进运行器验证与判定码对照 |
 | `docs/01-需求与验收.md` | 目标、用户、功能清单（FR）、非目标、验收标准（AC） |
 | `docs/02-可行性与立项.md` | 技术可行性、成本排期、风险清单、立项结论 |
 | `docs/03-产品规划与MVP.md` | 主闭环、页面结构、优先级、版本脉络、下一轮规划 |
@@ -72,6 +73,7 @@
 │  ├─ ModuleSync.java                 外部隔离目录同步到引擎默认模块树
 │  └─ BakedBundleBootstrap.java      内置框架资源自举落盘
 ├─ tools/                            离线检查 CLI（与 Java 判定同序）
+├─ samples/minimal-hap/              最小 Stage HAP 模板源码（参考用，不打包进 APK）
 ├─ scripts/                          一键发版、发布巡检、投递脚本
 ├─ docs/                             生命周期文档套件（01–12）
 ├─ arkuix-template/.arkui-x/         ArkUI-X 工程配置模板

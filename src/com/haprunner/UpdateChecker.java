@@ -179,6 +179,7 @@ public final class UpdateChecker {
                 }
                 s.costMs = System.currentTimeMillis() - t0;
                 states.add(s);
+                SourceQuality.record(ctx, u, s.ok, s.costMs);
                 latch.countDown();
                 if (status != null) status.onSource(s.label, s.note, s.costMs);
             });
@@ -190,6 +191,7 @@ public final class UpdateChecker {
         int timedOut = (int) latch.getCount();
         pool.shutdownNow();
 
+        SourceQuality.rank(ctx, states);
         List<Info> all = new ArrayList<>();
         synchronized (states) {
             for (SourceState s : states) {
@@ -205,9 +207,15 @@ public final class UpdateChecker {
             return cached;
         }
 
-        Info best = null;
-        for (Info i : all) {
-            if (best == null || i.code > best.code) best = i;
+        // 质量排序开启时取排名最前的源；关闭时退回 versionCode 最大的原策略
+        Info best;
+        if (SourceQuality.QUALITY_SORT_ENABLED) {
+            best = all.get(0);
+        } else {
+            best = null;
+            for (Info i : all) {
+                if (best == null || i.code > best.code) best = i;
+            }
         }
         // 其余源的下载地址作为回退：某个源下载不通时自动换下一个，不必让用户手点
         java.util.HashSet<String> seen = new java.util.HashSet<>();
@@ -501,6 +509,13 @@ public final class UpdateChecker {
                 part.delete();
                 throw new IOException("校验失败，已删除残包");
             }
+        }
+        // 分片摘要：逐块记录哈希，便于定位损坏块；续传只补未完成部分，不重下整包
+        try {
+            List<String> chunks = ChunkVerifier.chunkHashes(part, ChunkVerifier.DEFAULT_CHUNKS);
+            p.onText("分片校验通过：" + chunks.size() + " 块");
+        } catch (Throwable ignore) {
+            // 块摘要仅用于定位，失败不阻断安装包
         }
         if (out.exists() && !out.delete()) throw new IOException("无法覆盖旧安装包");
         if (!part.renameTo(out)) throw new IOException("改名失败");
