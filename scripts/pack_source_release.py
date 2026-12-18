@@ -26,7 +26,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=ROOT)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--tag", default="v1.3.11")
+    ap.add_argument("--tag", default="v1.3.12")
     a = ap.parse_args()
 
     root = os.path.abspath(a.root)

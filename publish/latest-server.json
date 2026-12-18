@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "versionCode": 31,
-  "versionName": "1.3.11",
-  "size": 79905184,
-  "sha256": "FB624C664EF5CA1242BF5621D66AF25E8FF33A576D6EE84B953FB26D3E93BBAC",
-  "notes": "1.3.11：代码自检加固：扫描子线程增加整体异常兜底，单条异常文件不再打断整卷遍历；补齐下载连接、读写流在异常路径的关闭与半成品清理；运行环境探测结果缓存，避免状态轮询重复反射加载；解析 ZipFile 改 try-with-resources。",
-  "publishedAt": "2026-12-10T03:57:32+08:00",
-  "url": "http://206.187.214.190:8083/HapRunner-1.3.11-arkui-x-min.apk"
+  "versionCode": 32,
+  "versionName": "1.3.12",
+  "url": "http://206.187.214.190:8083/HapRunner-1.3.12-arkui-x-min.apk",
+  "size": 79917472,
+  "sha256": "9e0f0975d4743f2f576d317e79827cf50b8b5bf118f8a40f4358358ecde33146",
+  "notes": "1.3.12：十个方向增强——Kit 静态依赖预检、高频系统 API 桥接、健康自检与诊断详情、源质量排序与分片校验、包指纹防篡改台账、宽屏双栏、兼容矩阵离线复跑、ABC 版本/格式细分判定、收藏/分组/最近运行、最小 HAP 指南与示例模板；判定码扩到 18。",
+  "publishedAt": "2026-12-19T02:13:43+08:00"
 }

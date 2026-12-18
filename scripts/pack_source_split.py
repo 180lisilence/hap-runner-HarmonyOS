@@ -26,7 +26,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=ROOT)
     ap.add_argument("--outdir", required=True)
-    ap.add_argument("--tag", default="v1.3.11")
+    ap.add_argument("--tag", default="v1.3.12")
     ap.add_argument("--budget-mb", type=float, default=90.0)
     a = ap.parse_args()
 

@@ -3,7 +3,7 @@
 # 分级：
 #   A1-build        可重建构建中间产物（build.ps1 下次出包自动再生成）
 #   B1-full-*       历史完整版 APK / 配套 idsig（远端已归档，本地冗余）
-#   B2-old-min-*    旧版精简包（排除当前 1.3.11、上一版 1.3.10）/ 配套 idsig
+#   B2-old-min-*    旧版精简包（排除当前 1.3.12、上一版 1.3.11）/ 配套 idsig
 #   B3-sample-hap   analysis/samples 下测试样本 .hap（说明文档 csv/md/txt 保留）
 #   B3-bulk-zip     analysis 下样本压缩归档（已解压到 samples）
 #   B3-couplet-shots 专题临时截图（host-couplet/runner-couplet）；通用 home/settings/about 截图保留
@@ -32,7 +32,7 @@ if (Test-Path $build) {
   Get-ChildItem -LiteralPath $build -Recurse -File -Force | ForEach-Object { Add-Candidate 'A1-build' $_ }
 }
 
-# dist 分组（保留 1.3.10 / 1.3.11）
+# dist 分组（保留 1.3.11 / 1.3.12）
 $dist = Join-Path $Root 'dist'
 if (Test-Path $dist) {
   Get-ChildItem -LiteralPath $dist -File -Force | ForEach-Object {

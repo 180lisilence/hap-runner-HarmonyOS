@@ -1,7 +1,7 @@
 # 15 · 最小可运行 HAP 制作指南（接入者上手）
 
 > 面向：想自己做一个 `.hap` 并在本运行器（Android 宿主）里跑起来的接入者。
-> 基线：运行器 1.3.11（versionCode 31）；本机 HarmonyOS SDK 26.0.0.105（apiVersion 26，Release）。
+> 基线：运行器 1.3.12（versionCode 32）；本机 HarmonyOS SDK 26.0.0.105（apiVersion 26，Release）。
 > 配套最小模板源码：`samples/minimal-hap/`（仅作模板参考，**不打包进宿主 APK**）。
 
 ## 一、先明确边界

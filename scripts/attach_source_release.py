@@ -121,7 +121,7 @@ def gitee_upload(token, owner, repo, tag, zip_path, asset_name):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--zip", required=True)
-    ap.add_argument("--tag", default="v1.3.11")
+    ap.add_argument("--tag", default="v1.3.12")
     ap.add_argument("--platform", choices=["github", "gitee", "both"], default="both")
     a = ap.parse_args()
 
