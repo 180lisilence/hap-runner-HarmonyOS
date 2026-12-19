@@ -3414,6 +3414,13 @@ public class MainActivity extends Activity {
         sb.append("判定：").append(v.code).append(" · ").append(v.level).append('\n');
         sb.append("建议动作：").append(v.advice).append('\n');
         sb.append("资源索引：").append(pkg.resourcesIndexSize / 1024).append(" KB\n");
+        if (pkg.anatomy != null) {
+            sb.append("包内构成：").append(pkg.anatomy.summary()).append('\n');
+            for (HapAnatomy.Category c : pkg.anatomy.categoriesInOrder()) {
+                sb.append("· ").append(c.label).append("：").append(c.count).append(" 项（")
+                        .append(c.totalBytes / 1024).append(" KB）——").append(c.purpose).append('\n');
+            }
+        }
         sb.append("SHA256：").append(pkg.sha.isEmpty() ? "-" : pkg.sha.substring(0, 24) + "…").append('\n');
         sb.append("解包目录：").append(store.dir().getParentFile().getAbsolutePath())
                 .append("/").append(pkg.relPath());

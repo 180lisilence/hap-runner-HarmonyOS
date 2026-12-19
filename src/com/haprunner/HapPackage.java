@@ -72,6 +72,8 @@ public class HapPackage {
     public String model = "stage";
     /** 包内条目最新修改时间（epoch ms，DOS 时间戳 2 秒精度），作为构建时间 */
     public long buildTime = 0;
+    /** 文件级解剖结果：按标准布局归类的条目清单与类别汇总（不解析二进制内部） */
+    public HapAnatomy anatomy;
     /** 编译 SDK / 发布类型 / 厂商 / 包类型 / 构建模式（module.json app 段） */
     public String compileSdkVersion = "-";
     public String compileSdkType = "-";
@@ -190,6 +192,7 @@ public class HapPackage {
             p.sha = sha256(hap);
             p.shortSha = p.sha.length() >= 12 ? p.sha.substring(0, 12) : p.sha;
             try (ZipFile zip = new ZipFile(hap)) {
+            p.anatomy = HapAnatomy.anatomize(zip);
             String moduleJson = null;
             String configJson = null;
             String stringJson = null;
