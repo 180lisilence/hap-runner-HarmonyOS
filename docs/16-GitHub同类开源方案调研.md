@@ -44,15 +44,25 @@
 - 约束：Android 9+ ARM64；Android 9/10 仅 CPU 软渲染；同一时间只运行一个空间，启动新空间自动停旧空间。
 - 与本项目路线差异：MMSpace 虚拟化完整系统镜像（镜像重、吃存储、软渲染卡顿）；本项目不跑整镜像，只把单个 HAP 交给 ArkUI-X 宿主渲染，轻量但兼容面受上游 ArkUI-X 约束。
 
-### 2.3 abcde — 鸿蒙解析/逆向库（解析层可集成）
+### 2.3 abcde — 鸿蒙解析/逆向库（解析层候选，需先构建接入）
 
-- 定位：Kotlin/JVM 编写的 OpenHarmony 逆向工具包，可产出平台无关 jar 供 Java 工程引用二次开发。
-- 能力：解析方舟字节码 `.abc` 的类信息、方法信息、字面量数组；反汇编；解析资源索引 `resources.index`；支持 `.abc / .hap / .index` 树形查看；命令行 `--cli --dump-class` / `--dump-index` 输出文本/JSON。
-- 对本项目的可借鉴点：
-  - 补强判定码 `NO_ABC / ABC_VERSION_TOO_OLD / ABC_FORMAT_UNKNOWN` 的字节码版本与格式识别深度；
-  - 补 `resources.index` 资源解析（资源名/类型/条目查找）；
-  - 命令行 dump 输出可并入离线兼容矩阵（`scripts/run-matrix.ps1`）作为静态体检项。
-- 局限：反编译为实验性（不支持 tryCatch、部分 async 字节码）；JDK17+ 构建。
+- 定位：Kotlin Multiplatform 编写的 OpenHarmony 逆向工具包；核心库只发布 **JVM 变体**（`jvm { withJava() }`，jvmToolchain 17），非 Android 库。
+- 能力：解析方舟字节码 `.abc` 的类信息、方法信息、字面量数组；反汇编；解析资源索引 `resources.index`；GUI 可树形查看 `.abc / .hap / .index`；命令行 `--cli --dump-class` / `--dump-index` 输出文本/JSON。
+- 工程结构与发布范围（2026-12-19 实读 `settings.gradle.kts` / `build.gradle.kts` / 各模块 `build.gradle.kts`）：
+  - 已发布模块：`modules:common`、`modules:abcde`（字节码）、`modules:resde`（资源索引）；
+  - **未发布模块：`modules:hapde`**（hap 容器树形解析）不在 `publishToMavenLocal` 列表；需先自行解包 hap（本项目已有解包逻辑），把 `modules.abc` / `resources.index` 喂给核心库；
+  - `abcdecoder` 主 GUI 是 JetBrains Compose Desktop 应用，**不能进 Android**，只能取库代码；
+  - 依赖：Kotlin stdlib、`kotlinx-serialization-json 1.7.0`；resde 仅依赖 common。
+- 获取方式（核实结果）：
+  - 无 GitHub Releases 附件；Maven Central 坐标 `io.github.yricky.oh:abcde-jvm:*` 返回 404，**未上中央仓**；
+  - 只能 clone 源码跑 `./gradlew publishToMavenLocal`（要求 JDK17 工具链、Gradle、联网拉 Kotlin Multiplatform / serialization 依赖），或取 GitHub Actions 工作流产物；
+  - 发布坐标 `io.github.yricky.oh:abcde-jvm:0.1.0-dev-<commit>`，版本为开发快照，API 可能变动。
+- 许可证：Apache-2.0，可商用/可引用，需保留 LICENSE 与署名。
+- 对本项目的两条接入路线：
+  - **路线 A（推荐，低风险）**：不打进 APK，仅在构建机/离线矩阵脚本里把 abcde 当命令行解析器，dump 结果并入静态体检报告与兼容矩阵（`scripts/run-matrix.ps1`）；不碰 Android 运行时兼容问题。
+  - **路线 B（后续验证项）**：构建 `abcde-jvm` jar（含 Kotlin stdlib + serialization）放入 `libs` 进 d8 编 dex；需先在真机/模拟器验证类加载、`FileChannel.map` mmap 与序列化不炸；Kotlin/serialization 进 dex 会增加体积，桌面 JVM API 在 ART 上的行为未验证。
+- 对判定码的可借鉴点：补强 `NO_ABC / ABC_VERSION_TOO_OLD / ABC_FORMAT_UNKNOWN` 的字节码版本与格式识别；补 `resources.index` 资源名/类型/条目解析。
+- 局限：反编译为实验性（不支持 tryCatch、部分 async 字节码）；API 示例基于桌面 JVM 的 mmap。
 
 ### 2.4 官方 arkui-x 组织（上游框架）
 
@@ -75,7 +85,7 @@
 
 ## 四、可落地的借鉴/集成建议（优先级自排，未开工）
 
-1. **解析层补强（低风险、可离线验证）**：评估引入 abcde 的解析 jar 或移植其 `.abc`/`.index` 解析逻辑，补齐字节码版本/格式与资源索引的静态体检，对应判定码细化。
+1. **解析层补强（路线 A 优先）**：先在构建机/离线矩阵以命令行方式复用 abcde 解析 `.abc`/`.index`，补齐字节码版本/格式与资源索引静态体检；内嵌 APK（路线 B）列为后续真机验证项。注意 abcde 无预编译 jar、未上中央仓，需先 clone 用 Gradle 出包；`hapde` 未发布，hap 解包仍由本项目负责。
 2. **运行时能力缺口对照**：对照 HOA 的 musl bridge / ELF patch / 多槽位方案，明确本项目若要跑带 OHOS 闭源 `.so` 的 HAP，必须补的底层链路；当前以 `ABI_MISSING / RUNTIME_MISSING` 拦截属于已知边界。
 3. **设备能力桥接清单**：参照 MMSpace 的相机/麦克风/定位/传感器/剪贴板桥接项，盘点方向二 API 桥接尚未覆盖的能力，按高频度排期。
 4. **工程化备选**：若后续需要改 ArkUI-X 源码补丁，再评估 HOA 的 repo manifest 多仓管理方式；当前单仓 + 预编译 SDK 维持不变。
