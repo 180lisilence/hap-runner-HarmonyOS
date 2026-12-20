@@ -1,6 +1,6 @@
 # 16 · GitHub 同类开源方案匹配调研
 
-> 调研时间：2026-12-19。基线版本：1.3.12(32)，arm64-v8a，Android 21–31。
+> 调研时间：2026-12-19。基线版本：1.3.13(33)，arm64-v8a，Android 21–31。
 > 调研方式：GitHub 仓库检索（arkui-x / openharmony / harmonyos hap runner android / arkts runtime android 等），对命中仓库实读 README 与组织仓库列表。
 > 结论先行：与本项目（Android 侧宿主，选包→解析解包→判定→ArkUI-X 渲染运行）形态最接近的成熟开源成品只有 **HOA**；**MMSpace** 是另一路线（整套鸿蒙虚拟机）；**abcde** 是可被 Java 工程引用的解析/逆向库；**arkui-x 官方组织**是上游框架而非同类成品。除这四类外，未检索到其他可运行的鸿蒙安卓移植成品。
 
@@ -72,7 +72,7 @@
 
 ## 三、与本项目现状对照
 
-| 维度 | 本项目 1.3.12 | HOA | MMSpace | abcde |
+| 维度 | 本项目 1.3.13 | HOA | MMSpace | abcde |
 | --- | --- | --- | --- | --- |
 | 运行路线 | 单 HAP 交 ArkUI-X 宿主渲染 | ArkUI-X + 自研补丁链直接加载原生 HAP | 整套 OHOS 镜像虚拟机 | 不运行，只解析 |
 | 宿主栈 | Java | Kotlin + C++ | 原生安卓壳 + 镜像 | Kotlin/JVM 库 |
