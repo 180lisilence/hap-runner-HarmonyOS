@@ -25,6 +25,7 @@ public final class OpLog {
     private static final int MAX = 500;
     /** 读取旧日志文件的字节上限 */
     private static final int READ_CAP_BYTES = 256 * 1024;
+    private static final int READ_CHUNK = 16384;
     private static final Object LOCK = new Object();
 
     public static final class Entry {
@@ -103,9 +104,22 @@ public final class OpLog {
                 return out;
             }
             try (FileInputStream in = new FileInputStream(f)) {
-                byte[] buf = new byte[(int) Math.min(f.length(), READ_CAP_BYTES)];
-                int n = in.read(buf);
-                String s = new String(buf, 0, Math.max(n, 0), "UTF-8").trim();
+                java.io.ByteArrayOutputStream acc = new java.io.ByteArrayOutputStream();
+                byte[] chunk = new byte[READ_CHUNK];
+                long total = 0;
+                int m;
+                while ((m = in.read(chunk)) > 0) {
+                    total += m;
+                    if (total > READ_CAP_BYTES) {
+                        m = (int) (READ_CAP_BYTES - (total - m));
+                        if (m > 0) {
+                            acc.write(chunk, 0, m);
+                        }
+                        break;
+                    }
+                    acc.write(chunk, 0, m);
+                }
+                String s = acc.toString("UTF-8").trim();
                 if (s.isEmpty()) {
                     return out;
                 }

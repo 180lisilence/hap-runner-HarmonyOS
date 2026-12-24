@@ -21,6 +21,8 @@ public class HapPackage {
     private static final int COPY_BUFFER = 8192;
     /** 探测 abc 文件头读取字节数 */
     private static final int HEADER_BYTES = 64;
+    /** 单个 manifest/string/config 文本条目读入内存的上限（256KB），超出即拒绝，避免超大条目 OOM */
+    private static final long MAX_TEXT_ENTRY_BYTES = 256L * 1024;
 
     public String name = "";
     /** 用户可读应用名（解析自 label / string.json）；为空时界面回退到包名末段或文件名 */
@@ -171,8 +173,26 @@ public class HapPackage {
         return Verdict.byCode(Verdict.OK, null);
     }
 
-    /** 兼容旧调用：返回判定短文案 */
+    /**
+     * 设备 API 档位是否满足包的 minApi。
+     * 仅当 minApi 为 Android 档位（小于 Harmony 编码基数）时与设备 SDK_INT 直接比较；
+     * HarmonyOS 编码档位（60000000+）与 Android SDK_INT 不是一套编号，无法可靠映射，按放行处理。
+     */
+    public boolean deviceApiSufficient(int deviceApi) {
+        if (minApi <= 0) {
+            return true;
+        }
+        if (minApi >= HARMONY_API_BASE) {
+            return true;
+        }
+        return minApi <= deviceApi;
+    }
+
+    /** 兼容旧调用：返回判定短文案；Android 档位 API 不足时给出明确提示 */
     public String compatVerdict(int deviceApi) {
+        if (!deviceApiSufficient(deviceApi)) {
+            return "设备 API 不足：需要 Android API " + minApi + "，当前 " + deviceApi;
+        }
         return computeVerdict().summary;
     }
 
@@ -286,7 +306,8 @@ public class HapPackage {
                 if (dep != null) {
                     for (int i = 0; i < dep.length(); i++) {
                         org.json.JSONObject d = dep.optJSONObject(i);
-                        String name = d != null ? d.optString("name", "") : dep.optString(i).toString();
+                        String raw = d != null ? d.optString("name", "") : String.valueOf(dep.opt(i));
+                        String name = raw == null ? "" : raw;
                         if (!name.isEmpty() && !dependencies.contains(name)) {
                             dependencies.add(name);
                         }
@@ -315,7 +336,8 @@ public class HapPackage {
                 if (pm != null) {
                     for (int i = 0; i < pm.length(); i++) {
                         org.json.JSONObject o = pm.optJSONObject(i);
-                        String n = o != null ? o.optString("name", "") : pm.optString(i).toString();
+                        String raw = o != null ? o.optString("name", "") : String.valueOf(pm.opt(i));
+                        String n = raw == null ? "" : raw;
                         if (isValidName(n)) permissions.add(n);
                     }
                 }
@@ -364,7 +386,7 @@ public class HapPackage {
                 if (pm != null) {
                     for (int i = 0; i < pm.length(); i++) {
                         org.json.JSONObject o = pm.optJSONObject(i);
-                        String n = o != null ? o.optString("name", "") : pm.optString(i);
+                        String n = o != null ? o.optString("name", "") : pm.optString(i, "");
                         if (isValidName(n)) permissions.add(n);
                     }
                 }
@@ -602,13 +624,25 @@ public class HapPackage {
     // ---------------------------------------------------------------- utils
 
     private static String read(InputStream in) throws Exception {
+        return read(in, MAX_TEXT_ENTRY_BYTES);
+    }
+
+    private static String read(InputStream in, long limit) throws Exception {
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         byte[] buf = new byte[COPY_BUFFER];
+        long total = 0;
         int n;
-        while ((n = in.read(buf)) > 0) {
-            bos.write(buf, 0, n);
+        try {
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > limit) {
+                    throw new java.io.IOException("条目超过大小上限 " + limit + " 字节");
+                }
+                bos.write(buf, 0, n);
+            }
+        } finally {
+            in.close();
         }
-        in.close();
         return new String(bos.toByteArray(), "UTF-8");
     }
 

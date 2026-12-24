@@ -191,7 +191,7 @@ if ($LASTEXITCODE -ne 0) { throw 'javac failed' }
 
 Write-Host '== 4/6 d8 =='
 $classes = @(Get-ChildItem (Join-Path $build 'classes') -Recurse -Filter *.class | ForEach-Object { $_.FullName })
-$d8Args = @('--release', '--min-api', '26', '--lib', $androidJar, '--output', (Join-Path $build 'dex'))
+$d8Args = @('--release', '--min-api', '21', '--lib', $androidJar, '--output', (Join-Path $build 'dex'))
 & (Join-Path $bt 'd8.bat') @d8Args @classes @jars 2>&1 | ForEach-Object { Write-Host $_ }
 if ($LASTEXITCODE -ne 0) { throw 'd8 failed' }
 
@@ -234,7 +234,7 @@ $vm = [regex]::Match($mf, 'android:versionName="([^"]+)"').Groups[1].Value
 if (-not $vm) { $vm = '1.1.0' }
 $signed = Join-Path $dist ("HapRunner-{0}-{1}.apk" -f $vm, $tag)
 & (Join-Path $bt 'apksigner.bat') sign --ks $ks --ks-pass pass:android --key-pass pass:android `
-  --min-sdk-version 26 --out $signed $aligned
+  --min-sdk-version 21 --out $signed $aligned
 if ($LASTEXITCODE -ne 0) { throw 'apksigner failed' }
 Write-Host ("[OK] APK: {0} ({1:N0} bytes)" -f $signed, (Get-Item $signed).Length)
 

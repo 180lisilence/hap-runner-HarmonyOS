@@ -94,12 +94,6 @@ public final class KitDependencyScanner {
         RULES.add(new Rule(CAT_UNVERIFIED, "账号 Kit",
                 "系统账号/授权登录尚未实测，登录相关流程可能不可用。",
                 "osaccount", "@ohos.account", "userauth", "authexplorer"));
-        RULES.add(new Rule(CAT_UNVERIFIED, "网络连接",
-                "网络状态查询桥接状态待复测，联网判断可能返回空值。",
-                "net.connection", "netconnection", "connection", "netstate"));
-        RULES.add(new Rule(CAT_UNVERIFIED, "设备信息",
-                "设备型号读取桥接状态待复测，机型信息可能返回 undefined。",
-                "deviceinfo", "productmodel", "devicetype", "brandname"));
         RULES.add(new Rule(CAT_UNVERIFIED, "传感器",
                 "传感器数据未实测，加速度/陀螺仪等读数可能取不到。",
                 "sensorkit", "sensor", "sensorcontroller"));

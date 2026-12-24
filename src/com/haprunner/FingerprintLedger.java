@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 包指纹台账：导入时记录整包 SHA-256 与证书指纹，运行前比对，识别被二次打包 / 篡改的包；
@@ -52,6 +53,7 @@ public final class FingerprintLedger {
             node.put("cert", pkg.certFingerprint == null ? "-" : pkg.certFingerprint);
             node.put("bundle", pkg.bundleName == null ? "" : pkg.bundleName);
             node.put("module", pkg.moduleName == null ? "" : pkg.moduleName);
+            node.put("storageKey", pkg.storageKey());
             node.put("at", System.currentTimeMillis());
             ledger.put(ledgerKey(pkg), node);
             writeJson(ctx, KEY_LEDGER, ledger);
@@ -159,6 +161,34 @@ public final class FingerprintLedger {
     private static void writeJson(Context ctx, String key, JSONObject o) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().putString(key, o.toString()).apply();
+    }
+
+    /** 清理已删除包的台账记录；liveStorageKeys 为当前仍在仓库内的包 storageKey 集合。 */
+    public static void prune(Context ctx, Set<String> liveStorageKeys) {
+        if (!FINGERPRINT_ENABLED || ctx == null || liveStorageKeys == null) {
+            return;
+        }
+        try {
+            JSONObject ledger = readJson(ctx, KEY_LEDGER);
+            List<String> drop = new ArrayList<>();
+            Iterator<String> it = ledger.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                JSONObject n = ledger.optJSONObject(k);
+                String sk = n != null ? n.optString("storageKey", "") : "";
+                if (sk.isEmpty() || !liveStorageKeys.contains(sk)) {
+                    drop.add(k);
+                }
+            }
+            for (String k : drop) {
+                ledger.remove(k);
+            }
+            if (!drop.isEmpty()) {
+                writeJson(ctx, KEY_LEDGER, ledger);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "ledger prune failed: " + t.getMessage());
+        }
     }
 
     /** 调试用：列出台账登记的包与指纹短值。 */

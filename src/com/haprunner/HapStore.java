@@ -4,6 +4,7 @@ import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.OpenableColumns;
+import android.util.Log;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -56,10 +57,27 @@ public class HapStore {
         if (name == null) {
             name = "unknown" + HAP_EXT;
         }
+        return sanitizeName(name);
+    }
+
+    /** 文件名清洗：去路径分隔/越界字符，补 .hap 扩展名，非法字符替换为下划线。 */
+    private static String sanitizeName(String raw) {
+        if (raw == null) {
+            return "unknown" + HAP_EXT;
+        }
+        String name = raw;
+        int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
+        if (slash >= 0) {
+            name = name.substring(slash + 1);
+        }
         if (!name.toLowerCase().endsWith(HAP_EXT)) {
             name = name + HAP_EXT;
         }
-        return name.replaceAll("[^A-Za-z0-9._\\u4e00-\\u9fa5-]", "_");
+        name = name.replaceAll("[^A-Za-z0-9._\\u4e00-\\u9fa5-]", "_");
+        if (name.equals(".") || name.equals("..") || name.isEmpty()) {
+            name = "unknown" + HAP_EXT;
+        }
+        return name;
     }
 
     public File importUri(Uri uri) throws Exception {
@@ -90,10 +108,11 @@ public class HapStore {
     }
 
     public File importFile(File src) throws Exception {
-        File out = new File(dir, src.getName());
+        String name = sanitizeName(src.getName());
+        File out = new File(dir, name);
         int i = 1;
         while (out.exists()) {
-            out = new File(dir, src.getName().replace(HAP_EXT, "_" + i + HAP_EXT));
+            out = new File(dir, name.replace(HAP_EXT, "_" + i + HAP_EXT));
             i++;
         }
         try (InputStream in = new java.io.FileInputStream(src); OutputStream os = new FileOutputStream(out)) {
@@ -122,6 +141,20 @@ public class HapStore {
     }
 
     public void delete(File f) {
+        if (f == null) {
+            return;
+        }
+        try {
+            String fCanon = f.getCanonicalPath();
+            String dirCanon = dir.getCanonicalPath();
+            if (!fCanon.startsWith(dirCanon + File.separator)) {
+                Log.w("HapStore", "拒绝删除沙箱外路径: " + fCanon);
+                return;
+            }
+        } catch (java.io.IOException e) {
+            Log.w("HapStore", "路径解析失败，拒绝删除: " + e.getMessage());
+            return;
+        }
         File[] kids = f.listFiles();
         if (kids != null) {
             for (File k : kids) {

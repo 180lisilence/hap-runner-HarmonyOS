@@ -42,11 +42,16 @@ public class ApkProvider extends ContentProvider {
         if (!f.isAbsolute() || !f.exists()) throw new FileNotFoundException("not found: " + f.getAbsolutePath());
         File root = getContext().getExternalFilesDir(null);
         if (root == null) throw new FileNotFoundException("no external files dir");
-        String rootPath = root.getAbsolutePath();
-        if (!f.getAbsolutePath().startsWith(rootPath + File.separator)) {
-            throw new FileNotFoundException("outside sandbox: " + f.getAbsolutePath());
+        try {
+            String fCanon = f.getCanonicalPath();
+            String rootCanon = root.getCanonicalPath();
+            if (!fCanon.startsWith(rootCanon + File.separator)) {
+                throw new FileNotFoundException("outside sandbox: " + fCanon);
+            }
+            return f;
+        } catch (java.io.IOException e) {
+            throw new FileNotFoundException("cannot resolve path: " + e.getMessage());
         }
-        return f;
     }
 
     @Override

@@ -30,10 +30,12 @@ APKSIGNER = r"D:\TOOL\Android\Sdk\build-tools\35.0.0\apksigner.bat"
 
 def read_manifest(root):
     text = open(os.path.join(root, "AndroidManifest.xml"), encoding="utf-8").read()
-    vc = re.search(r'android:versionCode="(\d+)"', text).group(1)
-    vn = re.search(r'android:versionName="([^"]+)"', text).group(1)
-    pkg = re.search(r'package="([^"]+)"', text).group(1)
-    return pkg, int(vc), vn
+    mc = re.search(r'package="([^"]+)"', text)
+    mv = re.search(r'android:versionCode="(\d+)"', text)
+    mn = re.search(r'android:versionName="([^"]+)"', text)
+    if not (mc and mv and mn):
+        sys.exit("Manifest 解析失败：缺少 package/versionCode/versionName")
+    return mc.group(1), int(mv.group(1)), mn.group(1)
 
 
 def sha256_file(path):

@@ -35,6 +35,17 @@ public final class RuntimeManager {
     private static final int READ_TIMEOUT_MS = 30000;
     /** 下载/解包流式复制缓冲区字节数 */
     private static final int COPY_BUFFER = 16384;
+    /** 运行时包解包：条目数上限 */
+    private static final int MAX_UNPACK_ENTRIES = 5000;
+    /** 运行时包解包：单条目解压字节上限 */
+    private static final long MAX_SINGLE_ENTRY_BYTES = 100L * 1024 * 1024;
+    /** 运行时包解包：总解压字节上限 */
+    private static final long MAX_UNPACK_TOTAL_BYTES = 300L * 1024 * 1024;
+    /** 运行时包解包：单条目压缩比上限（解压/压缩） */
+    private static final int MAX_COMPRESSION_RATIO = 100;
+
+    /** 正在下载的版本，避免同版本并发双写同一 tmp/zip */
+    private static final java.util.Set<String> DOWNLOADING = new java.util.HashSet<>();
 
     /** 随 APK 内置打包的运行时版本（与 ArkUI-X SDK 26.0.0.105 对齐） */
     public static final String BUNDLED_VERSION = "26.0.0.105";
@@ -52,6 +63,15 @@ public final class RuntimeManager {
     /** 注入设置页填写的下载源根地址 */
     public static void setRepoBase(String base) {
         repoBase = base == null ? "" : base.trim();
+    }
+
+    /** 下载源地址必须是 http/https，拒绝 file/ftp/jar 等本地或非网络 scheme。 */
+    private static boolean isHttpUrl(String url) {
+        if (url == null) {
+            return false;
+        }
+        String lower = url.toLowerCase(Locale.ROOT);
+        return lower.startsWith("http://") || lower.startsWith("https://");
     }
 
     public static String getRepoBase() {
@@ -140,6 +160,17 @@ public final class RuntimeManager {
             cb.onFailure(v, "运行时下载源未配置：请在 设置 → 下载源地址 中填写");
             return;
         }
+        if (!isHttpUrl(repoBase)) {
+            cb.onFailure(v, "下载源地址仅支持 http/https");
+            return;
+        }
+        synchronized (DOWNLOADING) {
+            if (DOWNLOADING.contains(v)) {
+                cb.onFailure(v, "该版本正在下载中，请稍候");
+                return;
+            }
+            DOWNLOADING.add(v);
+        }
         new Thread(() -> {
             File dir = new File(root(), v);
             dir.mkdirs();
@@ -182,6 +213,9 @@ public final class RuntimeManager {
                 safeDelete(tmp);
                 cb.onFailure(v, e.getMessage() == null ? e.toString() : e.getMessage());
             } finally {
+                synchronized (DOWNLOADING) {
+                    DOWNLOADING.remove(v);
+                }
                 if (conn != null) {
                     conn.disconnect();
                 }
@@ -191,15 +225,28 @@ public final class RuntimeManager {
 
     private static void extractZip(File zip, File target) throws Exception {
         try (ZipFile z = new ZipFile(zip)) {
+            int entryCount = 0;
+            long totalBytes = 0;
             for (java.util.Enumeration<? extends ZipEntry> en = z.entries(); en.hasMoreElements(); ) {
                 ZipEntry e = en.nextElement();
                 if (e.isDirectory()) {
                     continue;
                 }
+                if (++entryCount > MAX_UNPACK_ENTRIES) {
+                    throw new SecurityException("运行时包条目数超过上限：" + MAX_UNPACK_ENTRIES);
+                }
                 String n = e.getName();
                 if (n.startsWith("/") || n.matches("^[A-Za-z]:.*")
                         || n.contains("../") || n.contains("..\\")) {
                     throw new SecurityException("运行时包条目路径越界：" + n);
+                }
+                long comp = e.getCompressedSize();
+                long size = e.getSize();
+                if (size > MAX_SINGLE_ENTRY_BYTES) {
+                    throw new SecurityException("运行时包单条目过大：" + n);
+                }
+                if (comp > 0 && size > 0 && size > comp * MAX_COMPRESSION_RATIO) {
+                    throw new SecurityException("运行时包压缩比异常：" + n);
                 }
                 File out = new File(target, n);
                 if (!inside(target, out)) {
@@ -209,12 +256,21 @@ public final class RuntimeManager {
                 if (parent != null) {
                     parent.mkdirs();
                 }
+                long entryBytes = 0;
                 try (InputStream in = z.getInputStream(e); FileOutputStream os = new FileOutputStream(out)) {
                     byte[] buf = new byte[COPY_BUFFER];
                     int m;
                     while ((m = in.read(buf)) > 0) {
                         os.write(buf, 0, m);
+                        entryBytes += m;
+                        if (entryBytes > MAX_SINGLE_ENTRY_BYTES) {
+                            throw new SecurityException("运行时包单条目解压超限：" + n);
+                        }
                     }
+                }
+                totalBytes += entryBytes;
+                if (totalBytes > MAX_UNPACK_TOTAL_BYTES) {
+                    throw new SecurityException("运行时包解压总量超过上限：" + MAX_UNPACK_TOTAL_BYTES);
                 }
             }
         }

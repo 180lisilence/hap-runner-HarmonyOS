@@ -10,7 +10,10 @@ param(
 # One-shot release: build -> rename to {No}_{Pkg}_{code}_{ver}.{apk|hap} -> push to inbox -> rebuild registry
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$pw   = 'C:\Users\Administrator\AppData\Local\Doubao\User Data\sandbox_runtime\bases\fa694f517e5995233c80a9a8db5212c2\pwsh\pwsh.exe'
+# pwsh 解析：优先 PATH 上的 pwsh，其次当前 PSHOME，避免写死 sandbox 哈希目录。
+$pw = (Get-Command pwsh -ErrorAction SilentlyContinue).Source
+if (-not $pw) { $pw = Join-Path $PSHOME 'pwsh.exe' }
+if (-not (Test-Path $pw)) { $pw = Join-Path $PSHOME 'powershell.exe' }
 $py   = 'E:\tool\pythonpath\python.exe'
 $out  = Join-Path $root 'out'
 
@@ -58,7 +61,7 @@ $copy = Join-Path $out $name
 Copy-Item $Artifact $copy -Force
 Write-Host ("artifact: {0} -> {1} ({2:N0} B)" -f (Split-Path $Artifact -Leaf), $name, (Get-Item $copy).Length)
 
-$args = @((Join-Path $root 'scripts\upload_inbox.py'), $copy, '--no', $No, '--pkg', $Pkg,
+$pyArgs = @((Join-Path $root 'scripts\upload_inbox.py'), $copy, '--no', $No, '--pkg', $Pkg,
           '--code', $ver.code, '--ver', $ver.ver)
-if (-not $NoClean) { $args += '--clean' }
-& $py @args
+if (-not $NoClean) { $pyArgs += '--clean' }
+& $py @pyArgs

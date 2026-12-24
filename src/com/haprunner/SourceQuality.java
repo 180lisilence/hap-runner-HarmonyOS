@@ -20,6 +20,8 @@ public final class SourceQuality {
     private static final String TAG = "HAPRUNNER";
     private static final String PREFS = "hap_runner";
     private static final String KEY = "src_quality";
+    /** record 读-改-写整体加锁，避免并发记录相互覆盖。 */
+    private static final Object LOCK = new Object();
 
     /** 总开关：false 时不做质量加权排序 */
     public static boolean QUALITY_SORT_ENABLED = true;
@@ -40,29 +42,31 @@ public final class SourceQuality {
             return;
         }
         try {
-            JSONObject all = read(ctx);
-            JSONObject node = all.optJSONObject(url);
-            Stat st = new Stat();
-            if (node != null) {
-                st.ok = node.optInt("ok", 0);
-                st.fail = node.optInt("fail", 0);
-                st.avgMs = node.optLong("avgMs", 0);
+            synchronized (LOCK) {
+                JSONObject all = read(ctx);
+                JSONObject node = all.optJSONObject(url);
+                Stat st = new Stat();
+                if (node != null) {
+                    st.ok = node.optInt("ok", 0);
+                    st.fail = node.optInt("fail", 0);
+                    st.avgMs = node.optLong("avgMs", 0);
+                }
+                int n = st.ok + st.fail;
+                if (ok) {
+                    st.ok++;
+                } else {
+                    st.fail++;
+                }
+                if (costMs > 0) {
+                    st.avgMs = n == 0 ? costMs : (st.avgMs * n + costMs) / (n + 1);
+                }
+                JSONObject out = new JSONObject();
+                out.put("ok", st.ok);
+                out.put("fail", st.fail);
+                out.put("avgMs", st.avgMs);
+                all.put(url, out);
+                write(ctx, all);
             }
-            int n = st.ok + st.fail;
-            if (ok) {
-                st.ok++;
-            } else {
-                st.fail++;
-            }
-            if (costMs > 0) {
-                st.avgMs = n == 0 ? costMs : (st.avgMs * n + costMs) / (n + 1);
-            }
-            JSONObject out = new JSONObject();
-            out.put("ok", st.ok);
-            out.put("fail", st.fail);
-            out.put("avgMs", st.avgMs);
-            all.put(url, out);
-            write(ctx, all);
         } catch (Throwable t) {
             Log.w(TAG, "SourceQuality.record failed: " + t.getMessage());
         }

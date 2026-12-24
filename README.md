@@ -4,7 +4,7 @@
 > 一个 Android 侧宿主：在安卓手机上选择、解析、解包并运行 HarmonyOS 的 `.hap` 应用，页面经 ArkUI-X 运行时渲染。
 
 - 包名：`com.haprunner`
-- 版本：`1.3.13`（versionCode 33）
+- 版本：`1.3.14`（versionCode 34）
 - 兼容：minSdk 21 / targetSdk 31，arm64-v8a
 - 定位：通用容器，APK 不内置任何示例 HAP 模块；装什么跑什么
 
@@ -37,7 +37,7 @@
 
 | 文档 | 内容 |
 | --- | --- |
-| `docs/10-开发记录.md` | 从初始提交到 1.3.13 的版本迭代脉络、关键决策与缺陷修复台账 |
+| `docs/10-开发记录.md` | 从初始提交到 1.3.14 的版本迭代脉络、关键决策与缺陷修复台账 |
 | `docs/11-后期方向展望.md` | 竞品缺口盘点、R1–R14 路线方向与分阶段规划、风险约束 |
 | `docs/12-AI开发对话总结.md` | AI 辅助开发的过程分工、关键口径、踩坑记录与交接要点 |
 | `docs/15-最小可运行HAP制作指南.md` | 从零做一个最小 Stage HAP：骨架、逐文件内容、命令行构建、送进运行器验证与判定码对照 |
@@ -124,7 +124,7 @@
 | `-Probe` | 只探测运行时，不构建 |
 | `-Minimal` | 精简包（不含运行时） |
 
-当前发布产物：`dist\HapRunner-1.3.13-arkui-x-min.apk`，79,921,568 B，sha256 `a19a5c5ae73ab91dd8c9ab7ed5169f17aa6028096a97c5f90a1f9252a46b4b99`，apksigner 验签通过。
+当前发布产物：`dist\HapRunner-1.3.14-arkui-x-min.apk`，79,925,664 B，sha256 `abece3d79ea89390d401c5697574c1317e9589fd7ec51a8f1ba22c10e077b949`，apksigner 验签通过。
 
 ## 发布
 

@@ -57,7 +57,8 @@ public final class ModuleSync {
             writeMarker(marker, key);
             Log.i(TAG, "同步完成 用时 " + (System.currentTimeMillis() - start) + " ms");
         } catch (Throwable t) {
-            Log.e(TAG, "同步外部模块失败", t);
+            Log.e(TAG, "同步外部模块失败，回滚半成品 entry", t);
+            deleteTree(entry);
         }
         return entry;
     }

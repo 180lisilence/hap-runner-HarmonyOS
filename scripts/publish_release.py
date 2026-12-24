@@ -164,7 +164,10 @@ def main():
     a = ap.parse_args()
 
     mf = open(os.path.join(ROOT, "AndroidManifest.xml"), encoding="utf-8").read()
-    ver = re.search(r'android:versionName="([^"]+)"', mf).group(1)
+    mv = re.search(r'android:versionName="([^"]+)"', mf)
+    if not mv:
+        sys.exit("Manifest 解析失败：缺少 versionName")
+    ver = mv.group(1)
     tag = a.tag or ("v" + ver)
     notes = json.load(open(os.path.join(ROOT, "latest.json"), encoding="utf-8")).get("notes", "")
     asset_name = os.path.basename(a.apk)

@@ -2651,6 +2651,7 @@ public class MainActivity extends Activity {
                     renderList(list, bestFinal);
                     pruneExtDirs(keepKeys);
                     meta.prune(keepKeys);
+                    FingerprintLedger.prune(this, keepKeys);
                 } catch (Throwable t) {
                     // 真机出现过「导入成功但列表空白」：单点异常不能把整块列表吞掉
                     Log.e(LOG, "renderList failed: " + list.size(), t);

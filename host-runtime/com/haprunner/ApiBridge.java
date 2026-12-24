@@ -6,6 +6,8 @@ import android.net.NetworkInfo;
 import android.os.Build;
 import android.util.Log;
 
+import org.json.JSONObject;
+
 /**
  * 系统能力桥接：把鸿蒙 ArkTS 侧调用的系统能力落到 Android 实现。
  *
@@ -29,10 +31,15 @@ public final class ApiBridge {
         public String typeName = "-";
 
         String toJson() {
-            return "{\"available\":" + available
-                    + ",\"connected\":" + connected
-                    + ",\"roaming\":" + roaming
-                    + ",\"typeName\":\"" + escape(typeName) + "\"}";
+            JSONObject o = new JSONObject();
+            try {
+                o.put("available", available);
+                o.put("connected", connected);
+                o.put("roaming", roaming);
+                o.put("typeName", typeName == null ? "-" : typeName);
+            } catch (Throwable ignored) {
+            }
+            return o.toString();
         }
     }
 
@@ -47,13 +54,18 @@ public final class ApiBridge {
         public int sdkInt = 0;
 
         String toJson() {
-            return "{\"model\":\"" + escape(model)
-                    + "\",\"brand\":\"" + escape(brand)
-                    + "\",\"device\":\"" + escape(device)
-                    + "\",\"product\":\"" + escape(product)
-                    + "\",\"manufacturer\":\"" + escape(manufacturer)
-                    + "\",\"hardware\":\"" + escape(hardware)
-                    + "\",\"sdkInt\":" + sdkInt + "}";
+            JSONObject o = new JSONObject();
+            try {
+                o.put("model", model);
+                o.put("brand", brand);
+                o.put("device", device);
+                o.put("product", product);
+                o.put("manufacturer", manufacturer);
+                o.put("hardware", hardware);
+                o.put("sdkInt", sdkInt);
+            } catch (Throwable ignored) {
+            }
+            return o.toString();
         }
     }
 
@@ -112,12 +124,5 @@ public final class ApiBridge {
 
     private static String safe(String v) {
         return v != null && !v.isEmpty() ? v : "-";
-    }
-
-    private static String escape(String s) {
-        if (s == null) {
-            return "";
-        }
-        return s.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 }

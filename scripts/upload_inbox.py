@@ -21,8 +21,10 @@ INBOX = "/www/wwwroot/updater/inbox"
 
 
 def parse_version(path, kind):
+    # 只读前 4MB：AXML/JSON 清单与版本字符串通常在包前部，避免整包（数十 MB）全量入内存；
+    # 解析不到时由调用方用 --code / --ver 显式传入。
     with open(path, "rb") as f:
-        raw = f.read()
+        raw = f.read(4 * 1024 * 1024)
     text = raw.decode("utf-8", "ignore")
     if kind == "apk":
         code = re.search(r'android:versionCode="(\d+)"', text)
@@ -99,7 +101,7 @@ def main():
     if a.clean:
         run("python3 /www/wwwroot/updater/clean_inbox.py --apply")
         run("python3 /www/wwwroot/updater/make_registry.py")
-    run("sha256sum " + dst)
+    run("sha256sum '%s'" % dst)
     cli.close()
     print("URL http://59.110.105.227:8081/updater/inbox/" + name)
 
